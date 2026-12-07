@@ -199,7 +199,11 @@ export default function CarpoolPage() {
               <RideCard
                 key={ride.id}
                 ride={ride}
-                isOwner={Boolean(ride.ownerEmail) && ride.ownerEmail === user.email}
+                isOwner={
+                  ride.ownerId != null
+                    ? String(ride.ownerId) === String(user.id)
+                    : Boolean(ride.ownerEmail) && ride.ownerEmail === user.email
+                }
                 onEdit={startEdit}
                 onDelete={setRideToDelete}
               />

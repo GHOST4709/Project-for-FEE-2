@@ -9,12 +9,6 @@ import axios from 'axios';
  *    because of a network problem or a 5xx, with exponential back-off.
  *  - getErrorMessage() turns any axios error into a friendly string for the UI.
  */
-export const http = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
-  timeout: 8000,
-  headers: { 'Content-Type': 'application/json' },
-});
-
 const MAX_RETRIES = 2;
 const BASE_DELAY_MS = 300;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -27,23 +21,38 @@ function isRetryable(error) {
   return error.response.status >= 500; // server hiccup
 }
 
-http.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const { config } = error;
-    if (!config || !isRetryable(error)) return Promise.reject(error);
+function createHttpClient() {
+  const client = axios.create({
+    baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
+    timeout: 8000,
+    headers: { 'Content-Type': 'application/json' },
+  });
 
-    config.__retryCount = config.__retryCount || 0;
-    if (config.__retryCount >= MAX_RETRIES) return Promise.reject(error);
+  client.interceptors.response.use(
+    (response) => response,
+    async (error) => {
+      const { config } = error;
+      if (!config || !isRetryable(error)) return Promise.reject(error);
 
-    config.__retryCount += 1;
-    await wait(BASE_DELAY_MS * 2 ** (config.__retryCount - 1)); // 300ms, 600ms
+      config.__retryCount = config.__retryCount || 0;
+      if (config.__retryCount >= MAX_RETRIES) return Promise.reject(error);
 
-    // The component may have unmounted / changed its query while we waited.
-    if (config.signal?.aborted) return Promise.reject(error);
-    return http(config);
-  },
-);
+      config.__retryCount += 1;
+      await wait(BASE_DELAY_MS * 2 ** (config.__retryCount - 1)); // 300ms, 600ms
+
+      // The component may have unmounted / changed its query while we waited.
+      if (config.signal?.aborted) return Promise.reject(error);
+      return client(config);
+    },
+  );
+
+  return client;
+}
+
+// Keep mock and real traffic on separate adapters so a mock can never capture
+// a resource that has already moved to the Worker API.
+export const http = createHttpClient();
+export const mockHttp = createHttpClient();
 
 export function getErrorMessage(error) {
   if (axios.isCancel(error)) return 'Request cancelled.';

@@ -27,6 +27,14 @@ import { seedShops } from '../data/shops';
 
 export const PAGE_SIZE = 6;
 const LATENCY_MS = 350;
+const COMMUNITY_CATEGORIES = [
+  { id: '1', name: 'Academics', slug: 'academics', description: 'Classes, study groups, and campus learning.' },
+  { id: '2', name: 'Campus Life', slug: 'campus-life', description: 'Student activities and everyday campus life.' },
+  { id: '3', name: 'Housing', slug: 'housing', description: 'Rooms, roommates, and places to stay.' },
+  { id: '4', name: 'Marketplace', slug: 'marketplace', description: 'Buy, sell, and exchange student items.' },
+  { id: '5', name: 'Events', slug: 'events', description: 'Campus events, clubs, and meetups.' },
+  { id: '6', name: 'General', slug: 'general', description: 'Topics that do not fit another category.' },
+];
 
 const clone = (list) => JSON.parse(JSON.stringify(list));
 const norm = (value) => String(value ?? '').toLowerCase().trim();
@@ -54,6 +62,13 @@ export function setupMockApi(http) {
     rooms: clone(seedRooms),
     thrift: clone(seedThrift),
     shops: clone(seedShops),
+    communityPosts: [
+      { id: 1001, categoryId: '1', categoryName: 'Academics', categorySlug: 'academics', title: 'Anyone forming a study group for calculus?', body: 'I’m hoping to review limits and derivatives together this week. A few people from any section are welcome.', authorName: 'Mira Shah', authorEmail: 'mira@bridge.app', createdAt: '2026-10-18T09:30:00.000Z', votes: {}, status: 'active' },
+      { id: 1002, categoryId: '5', categoryName: 'Events', categorySlug: 'events', title: 'Board-game evening in the student lounge', body: 'We’ll bring a few games on Friday at 6. Add a comment if you have a favourite to bring along.', authorName: 'Jordan Lee', authorEmail: 'jordan@bridge.app', createdAt: '2026-10-17T14:10:00.000Z', votes: {}, status: 'active' },
+      { id: 1003, categoryId: '3', categoryName: 'Housing', categorySlug: 'housing', title: 'Advice for finding a flat near campus?', body: 'I’m looking for a place for next semester. Which areas have worked well for students commuting by bus?', authorName: 'Sam Patel', authorEmail: 'sam@bridge.app', createdAt: '2026-10-16T11:45:00.000Z', votes: {}, status: 'active' },
+    ],
+    communityReports: [],
+    moderationActions: [],
   };
 
   const failureRate = Number(import.meta.env.VITE_MOCK_FAILURE_RATE) || 0;
@@ -69,6 +84,39 @@ export function setupMockApi(http) {
 
   const idFromUrl = (url) => Number(url.split('/').pop());
   const body = (config) => (typeof config.data === 'string' ? JSON.parse(config.data) : config.data) || {};
+  const mockUser = () => {
+    if (localStorage.getItem('bridge_logged_in') !== 'true') return null;
+    const email = localStorage.getItem('bridge_user_email') || '';
+    let profile = {};
+    try {
+      profile = JSON.parse(localStorage.getItem('bridge_users') || '[]').find((user) => user.email === email) || {};
+    } catch {
+      profile = {};
+    }
+    return { email, name: localStorage.getItem('bridge_user_name') || 'Student', role: profile.role || 'student' };
+  };
+  const mapCommunityPost = (post) => {
+    const user = mockUser();
+    const ownVote = user ? post.votes[user.email] || null : null;
+    const score = Object.values(post.votes).reduce((total, vote) => total + vote, 0);
+    return {
+      id: String(post.id),
+      categoryId: String(post.categoryId),
+      categoryName: post.categoryName,
+      categorySlug: post.categorySlug,
+      title: post.title,
+      body: post.body,
+      authorName: post.authorName,
+      createdAt: post.createdAt,
+      updatedAt: post.updatedAt || post.createdAt,
+      score,
+      userVote: ownVote,
+      isAuthor: Boolean(user && user.email === post.authorEmail),
+    };
+  };
+  const activeCommunityPost = (id) => db.communityPosts.find((post) => post.id === Number(id) && post.status === 'active');
+  const mockAdmin = () => mockUser()?.role === 'admin';
+  const forbidden = () => [403, { code: 'admin_required', message: 'Moderator access is required.' }];
 
   // ---------- Rides ----------
   mock.onGet('/rides').reply(
@@ -193,6 +241,160 @@ export function setupMockApi(http) {
       return [200, paginate(filtered, params.page, params.limit)];
     }),
   );
+
+  // ---------- Community ----------
+  mock.onGet('/community/categories').reply(handle(() => [200, { data: clone(COMMUNITY_CATEGORIES) }]));
+
+  mock.onGet('/community/posts').reply(handle(({ params = {} }) => {
+    const query = norm(params.q);
+    const category = norm(params.category);
+    const filtered = db.communityPosts.filter((post) => post.status === 'active' &&
+      (!category || post.categorySlug === category) &&
+      (!query || norm(post.title).includes(query) || norm(post.body).includes(query)));
+    const sorted = filtered.map((post) => ({ post, view: mapCommunityPost(post) }));
+    if (params.sort === 'top') sorted.sort((a, b) => b.view.score - a.view.score || b.post.createdAt.localeCompare(a.post.createdAt));
+    else sorted.sort((a, b) => b.post.createdAt.localeCompare(a.post.createdAt));
+    return [200, paginate(sorted.map(({ view }) => view), params.page, params.limit || 20)];
+  }));
+
+  mock.onGet(/\/community\/posts\/\d+$/).reply(handle((config) => {
+    const post = activeCommunityPost(idFromUrl(config.url));
+    return post ? [200, mapCommunityPost(post)] : [404, { code: 'post_not_found', message: 'That Community post is not available.' }];
+  }));
+
+  mock.onPost('/community/posts').reply(handle((config) => {
+    const user = mockUser();
+    if (!user) return [401, { code: 'authentication_required', message: 'Sign in to publish a Community post.' }];
+    const payload = body(config);
+    const category = COMMUNITY_CATEGORIES.find((item) => item.id === String(payload.categoryId));
+    if (!category) return [422, { code: 'invalid_category', message: 'Choose a Community category.' }];
+    const title = String(payload.title || '').trim();
+    const text = String(payload.body || '').trim();
+    if (title.length < 3 || title.length > 160 || !text || text.length > 10000) {
+      return [422, { code: 'invalid_post', message: 'Add a title and a post under 10,000 characters.' }];
+    }
+    const post = {
+      id: Date.now(), categoryId: category.id, categoryName: category.name, categorySlug: category.slug,
+      title, body: text, authorName: user.name, authorEmail: user.email,
+      createdAt: new Date().toISOString(), votes: {}, status: 'active',
+    };
+    db.communityPosts.unshift(post);
+    return [201, mapCommunityPost(post)];
+  }));
+
+  mock.onPatch(/\/community\/posts\/\d+$/).reply(handle((config) => {
+    const user = mockUser();
+    if (!user) return [401, { code: 'authentication_required', message: 'Sign in to edit your post.' }];
+    const post = activeCommunityPost(idFromUrl(config.url));
+    if (!post || post.authorEmail !== user.email) return [404, { code: 'post_not_found', message: 'That post does not exist or is not yours.' }];
+    const payload = body(config);
+    const category = COMMUNITY_CATEGORIES.find((item) => item.id === String(payload.categoryId));
+    const title = String(payload.title || '').trim();
+    const text = String(payload.body || '').trim();
+    if (!category || title.length < 3 || title.length > 160 || !text || text.length > 10000) {
+      return [422, { code: 'invalid_post', message: 'Check the category, title, and post body.' }];
+    }
+    Object.assign(post, { categoryId: category.id, categoryName: category.name, categorySlug: category.slug, title, body: text, updatedAt: new Date().toISOString() });
+    return [200, mapCommunityPost(post)];
+  }));
+
+  mock.onDelete(/\/community\/posts\/\d+$/).reply(handle((config) => {
+    const user = mockUser();
+    if (!user) return [401, { code: 'authentication_required', message: 'Sign in to remove your post.' }];
+    const post = activeCommunityPost(idFromUrl(config.url));
+    if (!post || post.authorEmail !== user.email) return [404, { code: 'post_not_found', message: 'That post does not exist or is not yours.' }];
+    post.status = 'author_deleted';
+    return [200, { id: String(post.id) }];
+  }));
+
+  mock.onPut(/\/community\/posts\/\d+\/vote$/).reply(handle((config) => {
+    const user = mockUser();
+    if (!user) return [401, { code: 'authentication_required', message: 'Sign in to vote.' }];
+    const post = activeCommunityPost(config.url.split('/').at(-2));
+    if (!post) return [404, { code: 'post_not_found', message: 'That Community post is not available.' }];
+    if (post.authorEmail === user.email) return [403, { code: 'self_vote_blocked', message: 'You cannot vote on your own post.' }];
+    const vote = Number(body(config).vote);
+    if (vote !== 1 && vote !== -1) return [422, { code: 'invalid_vote', message: 'Vote must be 1 or -1.' }];
+    post.votes[user.email] = vote;
+    return [200, mapCommunityPost(post)];
+  }));
+
+  mock.onDelete(/\/community\/posts\/\d+\/vote$/).reply(handle((config) => {
+    const user = mockUser();
+    if (!user) return [401, { code: 'authentication_required', message: 'Sign in to change your vote.' }];
+    const post = activeCommunityPost(config.url.split('/').at(-2));
+    if (!post) return [404, { code: 'post_not_found', message: 'That Community post is not available.' }];
+    delete post.votes[user.email];
+    return [200, mapCommunityPost(post)];
+  }));
+
+  mock.onPost(/\/community\/posts\/\d+\/reports$/).reply(handle((config) => {
+    const user = mockUser();
+    if (!user) return [401, { code: 'authentication_required', message: 'Sign in to report a post.' }];
+    const post = activeCommunityPost(config.url.split('/').at(-2));
+    if (!post) return [404, { code: 'post_not_found', message: 'That Community post is not available.' }];
+    if (db.communityReports.some((report) => report.postId === post.id && report.reporterEmail === user.email && report.status === 'open')) {
+      return [409, { code: 'duplicate_report', message: 'You already reported this post.' }];
+    }
+    const payload = body(config);
+    if (!['spam', 'harassment', 'unsafe', 'other'].includes(payload.reason)) return [422, { code: 'invalid_report_reason', message: 'Choose a report reason.' }];
+    const report = { id: Date.now(), postId: post.id, postTitle: post.title, postBody: post.body, postStatus: post.status, reporterName: user.name, reporterEmail: user.email, reason: payload.reason, details: String(payload.details || '').trim(), status: 'open', createdAt: new Date().toISOString() };
+    db.communityReports.unshift(report);
+    return [201, { id: String(report.id), postId: String(post.id), reason: report.reason, status: report.status }];
+  }));
+
+  mock.onGet('/admin/reports').reply(handle(({ params = {} }) => {
+    if (!mockAdmin()) return forbidden();
+    const status = params.status || 'open';
+    const reports = db.communityReports.filter((report) => report.status === status).map((report) => {
+      const post = db.communityPosts.find((item) => item.id === report.postId);
+      return {
+        ...report,
+        postTitle: post?.title || report.postTitle,
+        postBody: post?.body || report.postBody,
+        postStatus: post?.status || report.postStatus,
+        id: String(report.id),
+        postId: String(report.postId),
+      };
+    });
+    return [200, paginate(reports, params.page, params.limit || 20)];
+  }));
+
+  mock.onPatch(/\/admin\/reports\/\d+$/).reply(handle((config) => {
+    if (!mockAdmin()) return forbidden();
+    const report = db.communityReports.find((item) => item.id === idFromUrl(config.url) && item.status === 'open');
+    if (!report) return [404, { code: 'report_not_found', message: 'That open report does not exist.' }];
+    const status = body(config).status;
+    if (!['reviewed', 'dismissed'].includes(status)) return [422, { code: 'invalid_report_status', message: 'Choose reviewed or dismissed.' }];
+    report.status = status;
+    db.moderationActions.push({ adminEmail: mockUser().email, postId: report.postId, reportId: report.id, action: 'review_report', reason: String(body(config).reason || ''), createdAt: new Date().toISOString() });
+    return [200, { id: String(report.id), status }];
+  }));
+
+  mock.onGet(/\/admin\/posts\/\d+\/moderation-history$/).reply(handle((config) => {
+    if (!mockAdmin()) return forbidden();
+    const postId = Number(config.url.split('/').at(-2));
+    const data = db.moderationActions
+      .filter((action) => action.postId === postId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((action) => ({ action: action.action, reason: action.reason, reportId: action.reportId ? String(action.reportId) : null, createdAt: action.createdAt, moderatorName: action.adminEmail }));
+    return [200, { data }];
+  }));
+
+  mock.onPatch(/\/admin\/posts\/\d+\/moderation$/).reply(handle((config) => {
+    if (!mockAdmin()) return forbidden();
+    const payload = body(config);
+    const postId = Number(config.url.split('/').at(-2));
+    const post = db.communityPosts.find((item) => item.id === postId && item.status !== 'author_deleted');
+    if (!post || !['remove', 'restore'].includes(payload.action)) return [404, { code: 'post_not_moderatable', message: 'That post is not available for this action.' }];
+    post.status = payload.action === 'remove' ? 'moderator_removed' : 'active';
+    if (payload.reportId) {
+      const report = db.communityReports.find((item) => item.id === Number(payload.reportId) && item.status === 'open');
+      if (report) report.status = 'reviewed';
+    }
+    db.moderationActions.push({ adminEmail: mockUser().email, postId, action: payload.action, reason: String(payload.reason || ''), createdAt: new Date().toISOString() });
+    return [200, { id: String(postId), status: post.status }];
+  }));
 
   return mock;
 }

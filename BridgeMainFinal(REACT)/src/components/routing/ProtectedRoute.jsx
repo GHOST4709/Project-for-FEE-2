@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext';
  * inline <script> at the top of every protected .html file).
  */
 export default function ProtectedRoute() {
-  const { isLoggedIn } = useAuth();
+  const { isLoggedIn, loading } = useAuth();
+  if (loading) return <div role="status" className="resource-state">Restoring your session…</div>;
   return isLoggedIn ? <Outlet /> : <Navigate to="/login" replace />;
 }

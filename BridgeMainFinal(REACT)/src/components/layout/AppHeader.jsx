@@ -15,6 +15,8 @@ import ThemeToggle from './ThemeToggle';
 function getActiveSection(pathname) {
   if (pathname === '/dashboard') return 'dashboard';
   if (pathname === '/map') return 'map';
+  if (pathname === '/community') return 'community';
+  if (pathname.startsWith('/admin/')) return 'moderation';
   return 'explore';
 }
 
@@ -60,6 +62,10 @@ export default function AppHeader() {
         <Link to="/map" className={activeClass('map')}>
           Map
         </Link>
+        <Link to="/community" className={activeClass('community')}>
+          Community
+        </Link>
+        {user.role === 'admin' && <Link to="/admin/reports" className={activeClass('moderation')}>Moderation</Link>}
         <Link to={exploreTo} className={activeClass('explore')}>
           Services
         </Link>

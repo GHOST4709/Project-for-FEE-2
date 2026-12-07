@@ -1,15 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { authApi } from '../services/api';
+import { MOCK_AUTH_ENABLED } from '../services/runtimeMode';
 
-/**
- * Mock authentication (no backend in this build).
- *
- * Uses the exact same localStorage keys as the original site
- * (bridge_logged_in, bridge_user_name / _email / _college, bridge_users),
- * so existing accounts keep working after the React migration.
- *
- * Passwords are compared in plain text, which is fine for a class prototype
- * and must never be done in a real product.
- */
 const AuthContext = createContext(null);
 
 const KEYS = {
@@ -20,12 +12,29 @@ const KEYS = {
   users: 'bridge_users',
 };
 
-function readSession() {
+const EMPTY_SESSION = {
+  isLoggedIn: false,
+  id: null,
+  name: '',
+  email: '',
+  college: '',
+  role: 'student',
+  emailVerified: false,
+};
+
+function readLocalSession() {
+  const email = localStorage.getItem(KEYS.email) || '';
+  const profile = getUsers().find((user) => user.email === email);
+  const isLoggedIn = localStorage.getItem(KEYS.loggedIn) === 'true';
   return {
-    isLoggedIn: localStorage.getItem(KEYS.loggedIn) === 'true',
+    ...EMPTY_SESSION,
+    isLoggedIn,
+    id: email || null,
     name: localStorage.getItem(KEYS.name) || '',
-    email: localStorage.getItem(KEYS.email) || '',
+    email,
     college: localStorage.getItem(KEYS.college) || '',
+    role: profile?.role || 'student',
+    emailVerified: isLoggedIn,
   };
 }
 
@@ -41,15 +50,34 @@ function saveUsers(users) {
   localStorage.setItem(KEYS.users, JSON.stringify(users));
 }
 
-function writeSession(user) {
+function writeLocalSession(user) {
   localStorage.setItem(KEYS.loggedIn, 'true');
   localStorage.setItem(KEYS.name, user.name);
   localStorage.setItem(KEYS.email, user.email);
   localStorage.setItem(KEYS.college, user.college || 'Main Campus');
 }
 
-function clearSession() {
+function clearLocalSession() {
   [KEYS.loggedIn, KEYS.name, KEYS.email, KEYS.college].forEach((key) => localStorage.removeItem(key));
+}
+
+function toSession(user) {
+  if (!user) return EMPTY_SESSION;
+  return {
+    isLoggedIn: true,
+    id: user.id ?? null,
+    name: user.name || '',
+    email: user.email || '',
+    college: user.college || '',
+    role: user.role || 'student',
+    // The local mock has no mailbox, so treat its demo accounts as verified.
+    // Live sessions always use the server-provided verification timestamp.
+    emailVerified: Boolean(user.emailVerified ?? MOCK_AUTH_ENABLED),
+  };
+}
+
+function getResponseCode(error, fallback) {
+  return error.response?.data?.code || fallback;
 }
 
 export function getInitials(fullName) {
@@ -60,76 +88,156 @@ export function getInitials(fullName) {
 }
 
 export function AuthProvider({ children }) {
-  const [session, setSession] = useState(readSession);
+  const [session, setSession] = useState(() => (MOCK_AUTH_ENABLED ? readLocalSession() : EMPTY_SESSION));
+  const [loading, setLoading] = useState(!MOCK_AUTH_ENABLED);
 
-  // Keep several open tabs in sync (login / logout in one reflects in the others).
+  const refreshSession = useCallback(async () => {
+    if (MOCK_AUTH_ENABLED) {
+      setSession(readLocalSession());
+      return;
+    }
+    setLoading(true);
+    try {
+      const { user } = await authApi.me();
+      setSession(toSession(user));
+    } catch {
+      setSession(EMPTY_SESSION);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    const onStorage = (event) => {
-      if (event.key && Object.values(KEYS).includes(event.key)) setSession(readSession());
+    if (MOCK_AUTH_ENABLED) {
+      const onStorage = (event) => {
+        if (event.key && Object.values(KEYS).includes(event.key)) setSession(readLocalSession());
+      };
+      window.addEventListener('storage', onStorage);
+      return () => window.removeEventListener('storage', onStorage);
+    }
+
+    let cancelled = false;
+    authApi
+      .me()
+      .then(({ user }) => {
+        if (!cancelled) setSession(toSession(user));
+      })
+      .catch(() => {
+        if (!cancelled) setSession(EMPTY_SESSION);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
     };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   const startSession = useCallback((user) => {
-    writeSession(user);
-    setSession(readSession());
+    if (MOCK_AUTH_ENABLED) writeLocalSession(user);
+    setSession(toSession(user));
   }, []);
 
-  /** Returns { ok: true, user } or { ok: false, reason: 'not_found' | 'wrong_password' }. */
   const login = useCallback(
-    ({ email, password }) => {
+    async ({ email, password }) => {
       const normalised = email.trim().toLowerCase();
-      const match = getUsers().find((u) => u.email.toLowerCase() === normalised);
-      if (!match) return { ok: false, reason: 'not_found' };
-      if (match.password !== password) return { ok: false, reason: 'wrong_password' };
-      startSession(match);
-      return { ok: true, user: match };
+
+      if (MOCK_AUTH_ENABLED) {
+        const match = getUsers().find((user) => user.email.toLowerCase() === normalised);
+        if (!match) return { ok: false, reason: 'not_found' };
+        if (match.password !== password) return { ok: false, reason: 'wrong_password' };
+        startSession(match);
+        return { ok: true, user: match };
+      }
+
+      try {
+        const { user } = await authApi.login({ email: normalised, password });
+        startSession(user);
+        return { ok: true, user };
+      } catch (error) {
+        return { ok: false, reason: getResponseCode(error, 'invalid_credentials') };
+      }
     },
     [startSession],
   );
 
-  /** Returns { ok: true, user } or { ok: false, reason: 'exists' }. */
   const signup = useCallback(
-    ({ name, email, college, password }) => {
+    async ({ name, email, college, password }) => {
       const normalised = email.trim().toLowerCase();
-      const users = getUsers();
-      if (users.some((u) => u.email.toLowerCase() === normalised)) return { ok: false, reason: 'exists' };
 
-      const user = { name: name.trim(), email: normalised, college: college.trim(), password };
-      saveUsers([...users, user]);
-      startSession(user);
-      return { ok: true, user };
+      if (MOCK_AUTH_ENABLED) {
+        const users = getUsers();
+        if (users.some((user) => user.email.toLowerCase() === normalised)) return { ok: false, reason: 'exists' };
+
+        const user = { name: name.trim(), email: normalised, college: college.trim(), password };
+        saveUsers([...users, user]);
+        startSession(user);
+        return { ok: true, user };
+      }
+
+      try {
+        const { user, verificationSent } = await authApi.register({ name: name.trim(), email: normalised, college: college.trim(), password });
+        startSession(user);
+        return { ok: true, user, verificationSent };
+      } catch (error) {
+        return { ok: false, reason: getResponseCode(error, 'server_error') };
+      }
     },
     [startSession],
   );
 
   const loginAsGuest = useCallback(() => {
-    startSession({ name: 'Alex Rivera', email: 'guest@bridge.app', college: 'Main Campus' });
+    if (!MOCK_AUTH_ENABLED) return { ok: false, reason: 'disabled' };
+    const user = { name: 'Alex Rivera', email: 'guest@bridge.app', college: 'Main Campus' };
+    startSession(user);
+    return { ok: true, user };
   }, [startSession]);
 
-  const logout = useCallback(() => {
-    clearSession();
-    setSession(readSession());
+  const logout = useCallback(async () => {
+    try {
+      if (MOCK_AUTH_ENABLED) clearLocalSession();
+      else await authApi.logout();
+    } catch {
+      // Clear the local UI session even if the API is temporarily unavailable.
+    } finally {
+      setSession(EMPTY_SESSION);
+    }
+  }, []);
+
+  const requestEmailVerification = useCallback(async () => {
+    if (MOCK_AUTH_ENABLED) return { ok: false, reason: 'development_mock' };
+    try {
+      return { ok: true, ...(await authApi.resendVerification()) };
+    } catch (error) {
+      return { ok: false, reason: error.response?.data?.code || 'server_error' };
+    }
   }, []);
 
   const value = useMemo(() => {
     const displayName = session.name || 'Student';
     return {
       isLoggedIn: session.isLoggedIn,
+      loading,
+      allowGuest: MOCK_AUTH_ENABLED,
       user: {
+        id: session.id,
         name: displayName,
         firstName: displayName.trim().split(' ')[0],
         initials: getInitials(displayName),
         email: session.email,
         college: session.college,
+        role: session.role,
+        emailVerified: session.emailVerified,
       },
       login,
       signup,
       loginAsGuest,
       logout,
+      refreshSession,
+      requestEmailVerification,
     };
-  }, [session, login, signup, loginAsGuest, logout]);
+  }, [session, loading, login, signup, loginAsGuest, logout, refreshSession, requestEmailVerification]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

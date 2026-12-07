@@ -32,7 +32,7 @@ const AUTH_TABS = [
 export default function LoginPage() {
   useDocumentTitle('Bridge — Log in');
 
-  const { isLoggedIn, login, signup, loginAsGuest } = useAuth();
+  const { isLoggedIn, loading, login, signup, loginAsGuest, allowGuest } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -55,8 +55,8 @@ export default function LoginPage() {
   const loginForm = useForm({
     initialValues: LOGIN_INITIAL,
     validate: validateLogin,
-    onSubmit: (values) => {
-      const result = login(values);
+    onSubmit: async (values) => {
+      const result = await login(values);
 
       if (!result.ok && result.reason === 'not_found') {
         showToast('No account with that email — try creating one');
@@ -64,8 +64,12 @@ export default function LoginPage() {
         signupForm.setValue('email', values.email.trim().toLowerCase());
         return;
       }
+      if (!result.ok && result.reason === 'invalid_credentials') {
+        showToast('Email or password is incorrect.');
+        return;
+      }
       if (!result.ok) {
-        showToast('Incorrect password. Try again.');
+        showToast(result.reason === 'wrong_password' ? 'Incorrect password. Try again.' : 'Could not log in. Please try again.');
         return;
       }
 
@@ -77,28 +81,41 @@ export default function LoginPage() {
   const signupForm = useForm({
     initialValues: SIGNUP_INITIAL,
     validate: validateSignup,
-    onSubmit: (values) => {
-      const result = signup(values);
+    onSubmit: async (values) => {
+      const result = await signup(values);
 
-      if (!result.ok) {
+      if (!result.ok && (result.reason === 'exists' || result.reason === 'email_exists')) {
         showToast('An account already exists for that email — log in instead');
         setTab('login');
         loginForm.setValue('email', values.email.trim().toLowerCase());
         return;
       }
+      if (!result.ok) {
+        showToast('Could not create the account. Please try again.');
+        return;
+      }
 
-      showToast('Account created! Redirecting...');
+      if (allowGuest) {
+        showToast('Account created! Redirecting...');
+      } else if (result.verificationSent) {
+        showToast('Account created. Check your email to verify before posting or voting.');
+      } else {
+        showToast('Account created. Email delivery is not configured yet; verify before posting or voting.');
+      }
       goToDashboard(700);
     },
   });
 
   const handleGuest = () => {
-    loginAsGuest();
+    const result = loginAsGuest();
+    if (!result.ok) return;
     showToast('Continuing as guest...');
     goToDashboard(500);
   };
 
-  if (alreadySignedIn) return <Navigate to="/dashboard" replace />;
+  if (alreadySignedIn || (isLoggedIn && !loading && !redirectTimer.current)) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   const heading = isSignup ? 'Create your pass' : 'Welcome back';
   const subheading = isSignup ? 'Free forever for verified students.' : 'Log in to reach your dashboard.';
@@ -197,12 +214,16 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="auth-divider">
-          <span>or</span>
-        </div>
-        <button type="button" className="btn btn-ghost btn-full" id="guest-btn" onClick={handleGuest}>
-          Continue as guest
-        </button>
+        {allowGuest && (
+          <>
+            <div className="auth-divider">
+              <span>or</span>
+            </div>
+            <button type="button" className="btn btn-ghost btn-full" id="guest-btn" onClick={handleGuest}>
+              Continue as guest
+            </button>
+          </>
+        )}
 
         <p className="form-note" id="auth-switch-note">
           {isSignup ? (

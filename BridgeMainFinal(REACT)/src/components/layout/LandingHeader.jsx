@@ -13,6 +13,7 @@ export default function LandingHeader() {
       <nav className="site-nav">
         <Link to={{ pathname: '/', hash: '#services' }}>Services</Link>
         <Link to={{ pathname: '/', hash: '#how' }}>How it works</Link>
+        <Link to="/community">Community</Link>
         <ThemeToggle />
         {isLoggedIn ? (
           <Link to="/dashboard" className="nav-cta" id="nav-auth-cta">

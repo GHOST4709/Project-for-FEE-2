@@ -201,7 +201,11 @@ export default function ThriftPage() {
               <ThriftCard
                 key={item.id}
                 item={item}
-                isOwner={Boolean(item.ownerEmail) && item.ownerEmail === user.email}
+                isOwner={
+                  item.ownerId != null
+                    ? String(item.ownerId) === String(user.id)
+                    : Boolean(item.ownerEmail) && item.ownerEmail === user.email
+                }
                 onEdit={startEdit}
                 onDelete={setItemToDelete}
               />
