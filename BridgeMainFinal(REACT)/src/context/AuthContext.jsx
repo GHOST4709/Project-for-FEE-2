@@ -19,7 +19,6 @@ const EMPTY_SESSION = {
   email: '',
   college: '',
   role: 'student',
-  emailVerified: false,
 };
 
 function readLocalSession() {
@@ -34,7 +33,6 @@ function readLocalSession() {
     email,
     college: localStorage.getItem(KEYS.college) || '',
     role: profile?.role || 'student',
-    emailVerified: isLoggedIn,
   };
 }
 
@@ -70,9 +68,6 @@ function toSession(user) {
     email: user.email || '',
     college: user.college || '',
     role: user.role || 'student',
-    // The local mock has no mailbox, so treat its demo accounts as verified.
-    // Live sessions always use the server-provided verification timestamp.
-    emailVerified: Boolean(user.emailVerified ?? MOCK_AUTH_ENABLED),
   };
 }
 
@@ -177,9 +172,15 @@ export function AuthProvider({ children }) {
       }
 
       try {
-        const { user, verificationSent } = await authApi.register({ name: name.trim(), email: normalised, college: college.trim(), password });
+        const { user } = await authApi.register({
+          name: name.trim(),
+          email: normalised,
+          college: college.trim(),
+          password,
+        });
+
         startSession(user);
-        return { ok: true, user, verificationSent };
+        return { ok: true, user };
       } catch (error) {
         return { ok: false, reason: getResponseCode(error, 'server_error') };
       }
@@ -205,15 +206,6 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  const requestEmailVerification = useCallback(async () => {
-    if (MOCK_AUTH_ENABLED) return { ok: false, reason: 'development_mock' };
-    try {
-      return { ok: true, ...(await authApi.resendVerification()) };
-    } catch (error) {
-      return { ok: false, reason: error.response?.data?.code || 'server_error' };
-    }
-  }, []);
-
   const value = useMemo(() => {
     const displayName = session.name || 'Student';
     return {
@@ -228,16 +220,14 @@ export function AuthProvider({ children }) {
         email: session.email,
         college: session.college,
         role: session.role,
-        emailVerified: session.emailVerified,
       },
       login,
       signup,
       loginAsGuest,
       logout,
       refreshSession,
-      requestEmailVerification,
     };
-  }, [session, loading, login, signup, loginAsGuest, logout, refreshSession, requestEmailVerification]);
+  }, [session, loading, login, signup, loginAsGuest, logout, refreshSession]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

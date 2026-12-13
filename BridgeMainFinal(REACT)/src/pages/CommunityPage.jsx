@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import EmailVerificationNotice from '../components/auth/EmailVerificationNotice';
 import Modal from '../components/ui/Modal';
 import Pagination from '../components/ui/Pagination';
 import { useAuth } from '../context/AuthContext';
@@ -24,7 +23,7 @@ function formatDate(value) {
 export default function CommunityPage() {
   useDocumentTitle('Bridge — Community');
 
-  const { isLoggedIn, user } = useAuth();
+  const { isLoggedIn } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [categories, setCategories] = useState([]);
@@ -82,10 +81,6 @@ export default function CommunityPage() {
       navigate('/login');
       return;
     }
-    if (!user.emailVerified) {
-      showToast('Verify your email before publishing in Community.');
-      return;
-    }
     setEditingPost(null);
     setForm({ categoryId: categories[0]?.id || '', title: '', body: '' });
     setFormError('');
@@ -122,10 +117,6 @@ export default function CommunityPage() {
   const vote = async (post, value) => {
     if (!isLoggedIn) {
       navigate('/login');
-      return;
-    }
-    if (!user.emailVerified) {
-      showToast('Verify your email before voting.');
       return;
     }
     try {
@@ -177,11 +168,9 @@ export default function CommunityPage() {
         <button type="button" className="btn btn-primary" onClick={openCreate}>＋ Start a post</button>
       </section>
 
-      {isLoggedIn && !user.emailVerified && <EmailVerificationNotice />}
-
       {!isLoggedIn && (
         <aside className="community-signin-note">
-          <span>Browsing is open to everyone. Sign in with a verified email to post or vote.</span>
+          <span>Browsing is open to everyone. Sign in to post or vote.</span>
           <Link to="/login" className="btn btn-ghost btn-sm">Sign in</Link>
         </aside>
       )}
@@ -217,9 +206,9 @@ export default function CommunityPage() {
         ) : posts.map((post) => (
           <article className="community-post" key={post.id}>
             <div className="community-votes" aria-label={`Score ${post.score}`}>
-              <button type="button" aria-label="Upvote" aria-pressed={post.userVote === 1} disabled={post.isAuthor || (isLoggedIn && !user.emailVerified)} onClick={() => vote(post, 1)}>▲</button>
+              <button type="button" aria-label="Upvote" aria-pressed={post.userVote === 1} disabled={post.isAuthor} onClick={() => vote(post, 1)}>▲</button>
               <strong>{post.score}</strong>
-              <button type="button" aria-label="Downvote" aria-pressed={post.userVote === -1} disabled={post.isAuthor || (isLoggedIn && !user.emailVerified)} onClick={() => vote(post, -1)}>▼</button>
+              <button type="button" aria-label="Downvote" aria-pressed={post.userVote === -1} disabled={post.isAuthor} onClick={() => vote(post, -1)}>▼</button>
             </div>
             <div className="community-post-content">
               <div className="community-post-meta"><span>{categoryName.get(post.categorySlug) || post.categoryName}</span><span>·</span><span>{post.authorName}</span><span>·</span><time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time></div>

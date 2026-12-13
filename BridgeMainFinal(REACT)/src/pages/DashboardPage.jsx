@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import EmailVerificationNotice from '../components/auth/EmailVerificationNotice';
 import { AROUND_ME, CAMPUS_UPDATES, UPCOMING_EVENTS } from '../data/dashboard';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
@@ -32,8 +31,6 @@ export default function DashboardPage() {
         </h1>
         <p className="hero-sub">Everything you need around campus, in one place.</p>
       </section>
-
-      <EmailVerificationNotice />
 
       <section id="explore-campus" className="dash-section">
         <p className="eyebrow">STUDENT SERVICES</p>

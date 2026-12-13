@@ -7,7 +7,6 @@ import ProtectedRoute from './components/routing/ProtectedRoute';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import NotFoundPage from './pages/NotFoundPage';
-import VerifyEmailPage from './pages/VerifyEmailPage';
 
 // Route-level code splitting: each signed-in page is downloaded only when first visited.
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
@@ -40,7 +39,6 @@ export default function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/community" element={<CommunityPage />} />
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
 

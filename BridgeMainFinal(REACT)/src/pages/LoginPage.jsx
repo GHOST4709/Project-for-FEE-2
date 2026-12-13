@@ -95,13 +95,7 @@ export default function LoginPage() {
         return;
       }
 
-      if (allowGuest) {
-        showToast('Account created! Redirecting...');
-      } else if (result.verificationSent) {
-        showToast('Account created. Check your email to verify before posting or voting.');
-      } else {
-        showToast('Account created. Email delivery is not configured yet; verify before posting or voting.');
-      }
+      showToast('Account created! Welcome to Bridge.');
       goToDashboard(700);
     },
   });
@@ -118,7 +112,7 @@ export default function LoginPage() {
   }
 
   const heading = isSignup ? 'Create your pass' : 'Welcome back';
-  const subheading = isSignup ? 'Free forever for verified students.' : 'Log in to reach your dashboard.';
+  const subheading = isSignup ? 'Free forever for students.' : 'Log in to reach your dashboard.';
 
   const switchTo = (next) => (event) => {
     event.preventDefault();

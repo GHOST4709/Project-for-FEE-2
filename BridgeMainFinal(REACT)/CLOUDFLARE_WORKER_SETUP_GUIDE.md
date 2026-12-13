@@ -34,7 +34,7 @@ Relevant files and current settings:
 | `package.json` | Has `dev`, `build`, and `preview` scripts; it currently has no `deploy` script. It includes `mysql2`, Wrangler, and the Cloudflare Vite plugin. |
 | `migrations/` | SQL migrations `0001` through `0004`, to be applied manually to the development database in order. |
 
-The Worker routes currently cover auth, Carpool, Thrift, Rooms & PG, Tech Fix, Community, and moderation. Email verification delivery is a separate optional `EMAIL_SENDER` service binding and is not configured yet. The project has a Vercel SPA rewrite too; deploying only the API on a different origin will not make the current relative `/api` requests reach it. For the first live setup, deploy the full Vite app and Worker together to one Cloudflare origin.
+The Worker routes currently cover auth, Carpool, Thrift, Rooms & PG, Tech Fix, Community, and moderation. Registration and Community access do not depend on an email sender. The project has a Vercel SPA rewrite too; deploying only the API on a different origin will not make the current relative `/api` requests reach it. For the first live setup, deploy the full Vite app and Worker together to one Cloudflare origin.
 
 The project uses Wrangler configuration and the Cloudflare Vite plugin v1 workflow. Do not migrate it to the newer Vite plugin v2 or `cloudflare.config.ts` as part of setup unless the owner explicitly requests that change.
 
@@ -144,7 +144,7 @@ Use the URL printed by Wrangler:
 4. If an endpoint reports `503 database_unavailable`, confirm the `HYPERDRIVE` binding was added to the deployed configuration. If it reports a database error, check the migrations and database permissions.
 5. For deployment logs, use `npx wrangler tail` from the project folder. Do not paste logs containing credentials or personal data into a public issue or chat.
 
-New live accounts can sign in before email delivery is configured, but they cannot post or vote in Community until their email is verified. The existing `EMAIL_SENDER` binding is an optional service integration; do not treat it as a plain email API token. Configure an email provider in a separate step when the owner is ready.
+New accounts receive a session on registration and can post or vote in Community while signed in. The legacy `users.email_verified_at` column and `email_verification_tokens` table remain in the database but are unused by the application.
 
 ## Keep development and production separate
 

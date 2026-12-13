@@ -59,6 +59,4 @@ export const authApi = {
   register: (body) => http.post('/auth/register', body, { withCredentials: true }).then(data),
   login: (body) => http.post('/auth/login', body, { withCredentials: true }).then(data),
   logout: () => http.post('/auth/logout', {}, { withCredentials: true }).then(data),
-  verifyEmail: (body) => http.post('/auth/verify-email', body, { withCredentials: true }).then(data),
-  resendVerification: () => http.post('/auth/verification/resend', {}, { withCredentials: true }).then(data),
 };

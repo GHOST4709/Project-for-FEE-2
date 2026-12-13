@@ -172,12 +172,12 @@ function parseRideInput(body) {
 }
 
 async function findRide(connection, id) {
-  const [rows] = await connection.execute(`${RIDE_SELECT} WHERE r.id = ? LIMIT 1`, [id]);
+  const [rows] = await connection.query(`${RIDE_SELECT} WHERE r.id = ? LIMIT 1`, [id]);
   return rows[0] ? mapRide(rows[0]) : null;
 }
 
 async function findThriftItem(connection, id) {
-  const [rows] = await connection.execute(`${THRIFT_SELECT} WHERE t.id = ? LIMIT 1`, [id]);
+  const [rows] = await connection.query(`${THRIFT_SELECT} WHERE t.id = ? LIMIT 1`, [id]);
   return rows[0] ? mapThrift(rows[0]) : null;
 }
 
@@ -211,8 +211,8 @@ listingRoutes.get('/rides', async (context) =>
       values.push(time);
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
-    const [countRows] = await connection.execute(`SELECT COUNT(*) AS total FROM rides r${where}`, values);
-    const [rows] = await connection.execute(
+    const [countRows] = await connection.query(`SELECT COUNT(*) AS total FROM rides r${where}`, values);
+    const [rows] = await connection.query(
       `${RIDE_SELECT}${where} ORDER BY r.departure_date ASC, r.departure_time ASC, r.id DESC LIMIT ? OFFSET ?`,
       [...values, limit, offset],
     );
@@ -223,7 +223,7 @@ listingRoutes.get('/rides', async (context) =>
 listingRoutes.get('/rides/requests', async (context) =>
   withDatabase(context.env, async (connection) => {
     const user = await requireSessionUser(context, connection);
-    const [rows] = await connection.execute(
+    const [rows] = await connection.query(
       `SELECT rr.id, rr.ride_id AS rideId, 'outgoing' AS direction, rr.status,
               rr.created_at AS createdAt, r.from_location AS fromLocation,
               r.to_location AS toLocation, DATE_FORMAT(r.departure_date, '%Y-%m-%d') AS departureDate,
@@ -271,7 +271,7 @@ listingRoutes.post('/rides/:id/requests', async (context) => {
     const user = await requireSessionUser(context, connection);
     await connection.beginTransaction();
     try {
-      const [rides] = await connection.execute(
+      const [rides] = await connection.query(
         'SELECT id, owner_id AS ownerId, available_seats AS seats FROM rides WHERE id = ? FOR UPDATE',
         [rideId],
       );
@@ -279,7 +279,7 @@ listingRoutes.post('/rides/:id/requests', async (context) => {
       if (!ride) throw new ApiError(404, 'ride_not_found', 'That ride is no longer available.');
       if (String(ride.ownerId) === String(user.id)) throw new ApiError(403, 'self_request_blocked', 'You cannot request your own ride.');
 
-      const [existingRows] = await connection.execute(
+      const [existingRows] = await connection.query(
         'SELECT id, status FROM ride_requests WHERE ride_id = ? AND rider_id = ? FOR UPDATE',
         [rideId, user.id],
       );
@@ -292,12 +292,12 @@ listingRoutes.post('/rides/:id/requests', async (context) => {
       let requestId;
       if (existing) {
         requestId = String(existing.id);
-        await connection.execute(
+        await connection.query(
           "UPDATE ride_requests SET status = 'pending', created_at = CURRENT_TIMESTAMP(3) WHERE id = ?",
           [requestId],
         );
       } else {
-        const [insert] = await connection.execute(
+        const [insert] = await connection.query(
           "INSERT INTO ride_requests (ride_id, rider_id, status) VALUES (?, ?, 'pending')",
           [rideId, user.id],
         );
@@ -320,12 +320,12 @@ listingRoutes.delete('/rides/:id/requests/mine', async (context) => {
     const user = await requireSessionUser(context, connection);
     await connection.beginTransaction();
     try {
-      const [rows] = await connection.execute(
+      const [rows] = await connection.query(
         'SELECT id, total_seats AS totalSeats FROM rides WHERE id = ? FOR UPDATE',
         [rideId],
       );
       if (!rows.length) throw new ApiError(404, 'ride_not_found', 'That ride is no longer available.');
-      const [requestRows] = await connection.execute(
+      const [requestRows] = await connection.query(
         'SELECT id, status FROM ride_requests WHERE ride_id = ? AND rider_id = ? FOR UPDATE',
         [rideId, user.id],
       );
@@ -336,12 +336,12 @@ listingRoutes.delete('/rides/:id/requests/mine', async (context) => {
         return context.json({ id: String(request.id), rideId, status: 'cancelled' });
       }
       if (request.status === 'accepted') {
-        await connection.execute(
+        await connection.query(
           'UPDATE rides SET available_seats = LEAST(total_seats, available_seats + 1) WHERE id = ?',
           [rideId],
         );
       }
-      await connection.execute("UPDATE ride_requests SET status = 'cancelled' WHERE id = ?", [request.id]);
+      await connection.query("UPDATE ride_requests SET status = 'cancelled' WHERE id = ?", [request.id]);
       await connection.commit();
       return context.json({ id: String(request.id), rideId, status: 'cancelled' });
     } catch (error) {
@@ -365,26 +365,26 @@ listingRoutes.patch('/rides/:rideId/requests/:requestId', async (context) => {
     const user = await requireSessionUser(context, connection);
     await connection.beginTransaction();
     try {
-      const [rides] = await connection.execute('SELECT owner_id AS ownerId, available_seats AS seats FROM rides WHERE id = ? FOR UPDATE', [rideId]);
+      const [rides] = await connection.query('SELECT owner_id AS ownerId, available_seats AS seats FROM rides WHERE id = ? FOR UPDATE', [rideId]);
       const ride = rides[0];
       if (!ride || String(ride.ownerId) !== String(user.id)) {
         throw new ApiError(404, 'ride_request_not_found', 'That request is not for one of your rides.');
       }
-      const [rows] = await connection.execute('SELECT id, status FROM ride_requests WHERE id = ? AND ride_id = ? FOR UPDATE', [requestId, rideId]);
+      const [rows] = await connection.query('SELECT id, status FROM ride_requests WHERE id = ? AND ride_id = ? FOR UPDATE', [requestId, rideId]);
       const request = rows[0];
       if (!request) throw new ApiError(404, 'ride_request_not_found', 'That request was not found.');
       if (request.status !== 'pending') throw new ApiError(409, 'ride_request_resolved', 'That request has already been handled.');
 
       if (action === 'accept') {
         if (Number(ride.seats) < 1) throw new ApiError(409, 'ride_full', 'No seats remain for this ride.');
-        const [seatResult] = await connection.execute(
+        const [seatResult] = await connection.query(
           'UPDATE rides SET available_seats = available_seats - 1 WHERE id = ? AND available_seats > 0',
           [rideId],
         );
         if (!seatResult.affectedRows) throw new ApiError(409, 'ride_full', 'No seats remain for this ride.');
       }
       const status = action === 'accept' ? 'accepted' : 'declined';
-      await connection.execute('UPDATE ride_requests SET status = ? WHERE id = ?', [status, requestId]);
+      await connection.query('UPDATE ride_requests SET status = ? WHERE id = ?', [status, requestId]);
       await connection.commit();
       return context.json({ id: requestId, rideId, status });
     } catch (error) {
@@ -401,7 +401,7 @@ listingRoutes.post('/rides', async (context) => {
 
   return withDatabase(context.env, async (connection) => {
     const user = await requireSessionUser(context, connection);
-    const [insert] = await connection.execute(
+    const [insert] = await connection.query(
       `INSERT INTO rides
          (owner_id, from_location, to_location, departure_date, departure_time, arrival_time,
           available_seats, total_seats, price_rupees, vehicle_type)
@@ -422,9 +422,9 @@ listingRoutes.put('/rides/:id', async (context) => {
     const user = await requireSessionUser(context, connection);
     await connection.beginTransaction();
     try {
-      const [rides] = await connection.execute('SELECT id FROM rides WHERE id = ? AND owner_id = ? FOR UPDATE', [id, user.id]);
+      const [rides] = await connection.query('SELECT id FROM rides WHERE id = ? AND owner_id = ? FOR UPDATE', [id, user.id]);
       if (!rides.length) throw new ApiError(404, 'ride_not_found', 'That ride does not exist or is not yours.');
-      const [acceptedRows] = await connection.execute(
+      const [acceptedRows] = await connection.query(
         "SELECT COUNT(*) AS total FROM ride_requests WHERE ride_id = ? AND status = 'accepted'",
         [id],
       );
@@ -432,7 +432,7 @@ listingRoutes.put('/rides/:id', async (context) => {
       if (ride.seats < acceptedCount) {
         throw new ApiError(409, 'seats_below_bookings', 'Total seats cannot be lower than the seats already reserved.');
       }
-      await connection.execute(
+      await connection.query(
         `UPDATE rides
          SET from_location = ?, to_location = ?, departure_date = ?, departure_time = ?, arrival_time = ?,
              total_seats = ?, available_seats = ?, price_rupees = ?, vehicle_type = ?
@@ -454,7 +454,7 @@ listingRoutes.delete('/rides/:id', async (context) => {
   const id = positiveId(context.req.param('id'));
   return withDatabase(context.env, async (connection) => {
     const user = await requireSessionUser(context, connection);
-    const [result] = await connection.execute('DELETE FROM rides WHERE id = ? AND owner_id = ?', [id, user.id]);
+    const [result] = await connection.query('DELETE FROM rides WHERE id = ? AND owner_id = ?', [id, user.id]);
     if (!result.affectedRows) throw new ApiError(404, 'ride_not_found', 'That ride does not exist or is not yours.');
     return context.json({ id });
   });
@@ -486,8 +486,8 @@ listingRoutes.get('/thrift', async (context) =>
     const orderBy = sort === 'price-asc' ? 't.price_rupees ASC, t.id DESC' :
       sort === 'price-desc' ? 't.price_rupees DESC, t.id DESC' : 't.created_at DESC, t.id DESC';
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
-    const [countRows] = await connection.execute(`SELECT COUNT(*) AS total FROM thrift_listings t${where}`, values);
-    const [rows] = await connection.execute(
+    const [countRows] = await connection.query(`SELECT COUNT(*) AS total FROM thrift_listings t${where}`, values);
+    const [rows] = await connection.query(
       `${THRIFT_SELECT}${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
       [...values, limit, offset],
     );
@@ -508,7 +508,7 @@ listingRoutes.post('/thrift', async (context) => {
 
   return withDatabase(context.env, async (connection) => {
     const user = await requireSessionUser(context, connection);
-    const [insert] = await connection.execute(
+    const [insert] = await connection.query(
       `INSERT INTO thrift_listings (owner_id, title, category, condition_label, price_rupees, image_url)
        VALUES (?, ?, ?, ?, ?, ?)`,
       [user.id, title, category, condition, price, image],
@@ -531,7 +531,7 @@ listingRoutes.put('/thrift/:id', async (context) => {
 
   return withDatabase(context.env, async (connection) => {
     const user = await requireSessionUser(context, connection);
-    const [result] = await connection.execute(
+    const [result] = await connection.query(
       `UPDATE thrift_listings
        SET title = ?, category = ?, condition_label = ?, price_rupees = ?, image_url = ?
        WHERE id = ? AND owner_id = ?`,
@@ -547,7 +547,7 @@ listingRoutes.delete('/thrift/:id', async (context) => {
   const id = positiveId(context.req.param('id'));
   return withDatabase(context.env, async (connection) => {
     const user = await requireSessionUser(context, connection);
-    const [result] = await connection.execute('DELETE FROM thrift_listings WHERE id = ? AND owner_id = ?', [id, user.id]);
+    const [result] = await connection.query('DELETE FROM thrift_listings WHERE id = ? AND owner_id = ?', [id, user.id]);
     if (!result.affectedRows) throw new ApiError(404, 'listing_not_found', 'That listing does not exist or is not yours.');
     return context.json({ id });
   });

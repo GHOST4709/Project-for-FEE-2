@@ -132,8 +132,8 @@ directoryRoutes.get('/rooms', async (context) => {
 
   const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
   return withDatabase(context.env, async (connection) => {
-    const [countRows] = await connection.execute(`SELECT COUNT(*) AS total FROM room_listings${where}`, values);
-    const [rows] = await connection.execute(
+    const [countRows] = await connection.query(`SELECT COUNT(*) AS total FROM room_listings${where}`, values);
+    const [rows] = await connection.query(
       `${ROOM_FIELDS}${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
       [...values, limit, offset],
     );
@@ -161,8 +161,8 @@ directoryRoutes.get('/shops', async (context) => {
 
   const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
   return withDatabase(context.env, async (connection) => {
-    const [countRows] = await connection.execute(`SELECT COUNT(*) AS total FROM repair_shops${where}`, values);
-    const [rows] = await connection.execute(
+    const [countRows] = await connection.query(`SELECT COUNT(*) AS total FROM repair_shops${where}`, values);
+    const [rows] = await connection.query(
       `${SHOP_FIELDS}${where} ORDER BY id ASC LIMIT ? OFFSET ?`,
       [...values, limit, offset],
     );

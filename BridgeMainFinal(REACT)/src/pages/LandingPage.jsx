@@ -79,7 +79,7 @@ export default function LandingPage() {
 
       <section id="how" className="how">
         <p className="eyebrow">GET GOING IN THREE STEPS</p>
-        <h2>Simple, fast, and verified</h2>
+        <h2>Simple, fast, and student-focused</h2>
         <ol className="how-steps">
           {STEPS.map((step, index) => (
             <li key={step.title}>
@@ -100,7 +100,7 @@ export default function LandingPage() {
             <p className="ticket-sub">Claim your free student account</p>
           </div>
           <p className="hero-sub" style={{ marginBottom: '24px' }}>
-            One verified account gets you into carpools, rooms, campus thrift, tech fix, and the live campus map — all
+            One student account gets you into carpools, rooms, campus thrift, tech fix, and the live campus map — all
             from a single dashboard.
           </p>
           <div className="hero-actions" style={{ justifyContent: 'center', marginBottom: 0 }}>
@@ -113,7 +113,7 @@ export default function LandingPage() {
             <Link to="/login" className="auth-header-link">
               Log in
             </Link>{' '}
-            · Free forever for verified students
+            · Free forever for students
           </p>
         </div>
       </section>

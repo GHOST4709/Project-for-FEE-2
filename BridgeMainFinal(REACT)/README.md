@@ -27,9 +27,8 @@ not provide the `/api` routes; live auth and data need the Worker API at the sam
 origin.
 
 MySQL migrations are in `migrations/`. They are not applied automatically and no
-remote database has been modified. Email verification delivery uses an optional
-`EMAIL_SENDER` Worker service binding; until a mail provider is connected, new live
-accounts can sign in but cannot publish or vote in Community.
+remote database has been modified. Registration creates a session immediately;
+signed-in users can publish and vote in Community without email verification.
 
 `vercel.json` still rewrites app routes to `index.html`; the frontend and Worker
 API need to share an origin before live authentication or data will work.
@@ -57,7 +56,7 @@ Copy `.env.example` to `.env` for local overrides. `.env` stays out of Git.
 | `index.html` | `/` | no |
 | `login.html` | `/login` (`?tab=signup`) | no |
 | `dashboard.html` | `/dashboard` | yes |
-| Community | `/community` | no to browse; verified account to publish or vote |
+| Community | `/community` | no to browse; signed-in account to publish or vote |
 | `carpool.html` | `/carpool` | yes |
 | `rooms.html` | `/rooms` | yes |
 | `thrift.html` | `/thrift` | yes |
@@ -115,8 +114,8 @@ src/
   accounts keep working in local mock mode only. Mock-mode passwords are stored in
   localStorage for prototype compatibility; live accounts use server-side password
   hashes and HttpOnly session cookies.
-- Local mock accounts are treated as verified so Community posting and voting can be
-  exercised without an email provider. Live sessions require server-side verification.
+- Community posting and voting require a signed-in account in both local mock and
+  Worker-backed modes. Email verification database fields remain unused.
 - In default local mock mode, posted rides, items, and requests live in memory and
   reset on reload. The Worker-backed API persists them once its database binding is configured.
 - Page size is `PAGE_SIZE` in `services/mockServer.js` (6). Lower it to 2 to see pagination

@@ -194,41 +194,6 @@
     }
 }
 
-.email-verification-notice {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    margin: 0 0 28px;
-    padding: 18px 22px;
-    border: 1px solid var(--line);
-    border-left: 4px solid var(--amber);
-    border-radius: 12px;
-    background: var(--alt-bg);
-}
-
-.email-verification-notice h2 {
-    margin: 0 0 4px;
-    font-size: 17px;
-}
-
-.email-verification-notice p {
-    margin: 0;
-    color: var(--ink-soft);
-}
-
-.email-verification-notice__message {
-    margin-top: 8px !important;
-    font-size: 13px;
-}
-
-@media (max-width: 620px) {
-    .email-verification-notice {
-        align-items: flex-start;
-        flex-direction: column;
-    }
-}
-
 /* --- Community --- */
 .sr-only {
     position: absolute;

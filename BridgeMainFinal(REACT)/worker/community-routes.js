@@ -6,7 +6,6 @@ import {
   readSessionToken,
   requireAdminSessionUser,
   requireSessionUser,
-  requireVerifiedSessionUser,
 } from './sessions.js';
 
 export const communityRoutes = new Hono();
@@ -83,7 +82,7 @@ function mapPost(row) {
 }
 
 async function findPost(connection, postId, currentUserId) {
-  const [rows] = await connection.execute(
+  const [rows] = await connection.query(
     `${POST_SELECT} WHERE p.id = ? AND p.status = 'active' LIMIT 1`,
     [currentUserId, currentUserId, postId],
   );
@@ -91,7 +90,7 @@ async function findPost(connection, postId, currentUserId) {
 }
 
 async function activeCategoryExists(connection, categoryId) {
-  const [rows] = await connection.execute(
+  const [rows] = await connection.query(
     'SELECT id FROM community_categories WHERE id = ? AND is_active = TRUE LIMIT 1',
     [categoryId],
   );
@@ -110,7 +109,7 @@ async function readPostFields(body, connection) {
 
 communityRoutes.get('/categories', async (context) =>
   withDatabase(context.env, async (connection) => {
-    const [rows] = await connection.execute(
+    const [rows] = await connection.query(
       `SELECT id, name, slug, description
        FROM community_categories WHERE is_active = TRUE
        ORDER BY sort_order ASC, id ASC`,
@@ -141,11 +140,11 @@ communityRoutes.get('/posts', async (context) =>
     }
     const where = ` WHERE ${conditions.join(' AND ')}`;
     const join = ' FROM community_posts p JOIN community_categories c ON c.id = p.category_id';
-    const [countRows] = await connection.execute(`SELECT COUNT(*) AS total${join}${where}`, values);
+    const [countRows] = await connection.query(`SELECT COUNT(*) AS total${join}${where}`, values);
     const orderBy = sort === 'top'
       ? 'vote_totals.score DESC, p.created_at DESC, p.id DESC'
       : 'p.created_at DESC, p.id DESC';
-    const [rows] = await connection.execute(
+    const [rows] = await connection.query(
       `${POST_SELECT}${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
       [currentUserId, currentUserId, ...values, limit, offset],
     );
@@ -167,9 +166,9 @@ communityRoutes.post('/posts', async (context) => {
   requireSameOrigin(context);
   const body = await readJsonBody(context);
   return withDatabase(context.env, async (connection) => {
-    const user = await requireVerifiedSessionUser(context, connection);
+    const user = await requireSessionUser(context, connection);
     const fields = await readPostFields(body, connection);
-    const [insert] = await connection.execute(
+    const [insert] = await connection.query(
       `INSERT INTO community_posts (author_id, category_id, title, body)
        VALUES (?, ?, ?, ?)`,
       [user.id, fields.categoryId, fields.title, fields.body],
@@ -184,9 +183,9 @@ communityRoutes.patch('/posts/:id', async (context) => {
   const postId = positiveId(context.req.param('id'));
   const body = await readJsonBody(context);
   return withDatabase(context.env, async (connection) => {
-    const user = await requireVerifiedSessionUser(context, connection);
+    const user = await requireSessionUser(context, connection);
     const fields = await readPostFields(body, connection);
-    const [result] = await connection.execute(
+    const [result] = await connection.query(
       `UPDATE community_posts
        SET category_id = ?, title = ?, body = ?
        WHERE id = ? AND author_id = ? AND status = 'active'`,
@@ -201,8 +200,8 @@ communityRoutes.delete('/posts/:id', async (context) => {
   requireSameOrigin(context);
   const postId = positiveId(context.req.param('id'));
   return withDatabase(context.env, async (connection) => {
-    const user = await requireVerifiedSessionUser(context, connection);
-    const [result] = await connection.execute(
+    const user = await requireSessionUser(context, connection);
+    const [result] = await connection.query(
       `UPDATE community_posts
        SET status = 'author_deleted', removed_at = UTC_TIMESTAMP(3), removed_by = NULL
        WHERE id = ? AND author_id = ? AND status = 'active'`,
@@ -221,8 +220,8 @@ communityRoutes.put('/posts/:id/vote', async (context) => {
   if (vote !== 1 && vote !== -1) throw new ApiError(422, 'invalid_vote', 'Vote must be 1 or -1.');
 
   return withDatabase(context.env, async (connection) => {
-    const user = await requireVerifiedSessionUser(context, connection);
-    const [rows] = await connection.execute(
+    const user = await requireSessionUser(context, connection);
+    const [rows] = await connection.query(
       "SELECT author_id AS authorId FROM community_posts WHERE id = ? AND status = 'active' LIMIT 1",
       [postId],
     );
@@ -231,7 +230,7 @@ communityRoutes.put('/posts/:id/vote', async (context) => {
     if (String(post.authorId) === String(user.id)) {
       throw new ApiError(403, 'self_vote_blocked', 'You cannot vote on your own post.');
     }
-    await connection.execute(
+    await connection.query(
       `INSERT INTO community_votes (user_id, post_id, vote) VALUES (?, ?, ?)
        ON DUPLICATE KEY UPDATE vote = ?, updated_at = CURRENT_TIMESTAMP(3)`,
       [user.id, postId, vote, vote],
@@ -244,13 +243,13 @@ communityRoutes.delete('/posts/:id/vote', async (context) => {
   requireSameOrigin(context);
   const postId = positiveId(context.req.param('id'));
   return withDatabase(context.env, async (connection) => {
-    const user = await requireVerifiedSessionUser(context, connection);
-    const [rows] = await connection.execute(
+    const user = await requireSessionUser(context, connection);
+    const [rows] = await connection.query(
       "SELECT id FROM community_posts WHERE id = ? AND status = 'active' LIMIT 1",
       [postId],
     );
     if (!rows.length) throw new ApiError(404, 'post_not_found', 'That Community post is not available.');
-    await connection.execute('DELETE FROM community_votes WHERE user_id = ? AND post_id = ?', [user.id, postId]);
+    await connection.query('DELETE FROM community_votes WHERE user_id = ? AND post_id = ?', [user.id, postId]);
     return context.json(await findPost(connection, postId, String(user.id)));
   });
 });
@@ -265,17 +264,17 @@ communityRoutes.post('/posts/:id/reports', async (context) => {
 
   return withDatabase(context.env, async (connection) => {
     const user = await requireSessionUser(context, connection);
-    const [posts] = await connection.execute(
+    const [posts] = await connection.query(
       "SELECT id FROM community_posts WHERE id = ? AND status = 'active' LIMIT 1",
       [postId],
     );
     if (!posts.length) throw new ApiError(404, 'post_not_found', 'That Community post is not available.');
-    const [existing] = await connection.execute(
+    const [existing] = await connection.query(
       "SELECT id FROM community_reports WHERE reporter_id = ? AND post_id = ? AND status = 'open' LIMIT 1",
       [user.id, postId],
     );
     if (existing.length) throw new ApiError(409, 'duplicate_report', 'You already reported this post.');
-    const [insert] = await connection.execute(
+    const [insert] = await connection.query(
       'INSERT INTO community_reports (reporter_id, post_id, reason, details) VALUES (?, ?, ?, ?)',
       [user.id, postId, reason, details],
     );
@@ -291,8 +290,8 @@ adminRoutes.get('/reports', async (context) =>
       throw new ApiError(400, 'invalid_report_status', 'Choose a supported report status.');
     }
     const { page, limit, offset } = pagination(context);
-    const [countRows] = await connection.execute('SELECT COUNT(*) AS total FROM community_reports WHERE status = ?', [status]);
-    const [rows] = await connection.execute(
+    const [countRows] = await connection.query('SELECT COUNT(*) AS total FROM community_reports WHERE status = ?', [status]);
+    const [rows] = await connection.query(
       `SELECT r.id, r.post_id AS postId, r.reason, r.details, r.status,
               r.created_at AS createdAt, r.reviewed_at AS reviewedAt,
               reporter.name AS reporterName, post.title AS postTitle,
@@ -311,7 +310,7 @@ adminRoutes.get('/posts/:id/moderation-history', async (context) => {
   const postId = positiveId(context.req.param('id'));
   return withDatabase(context.env, async (connection) => {
     await requireAdminSessionUser(context, connection);
-    const [rows] = await connection.execute(
+    const [rows] = await connection.query(
       `SELECT action_log.action, action_log.reason, action_log.report_id AS reportId,
               action_log.created_at AS createdAt, moderator.name AS moderatorName
        FROM moderation_actions action_log
@@ -340,17 +339,17 @@ adminRoutes.patch('/reports/:id', async (context) => {
     const admin = await requireAdminSessionUser(context, connection);
     await connection.beginTransaction();
     try {
-      const [reports] = await connection.execute(
+      const [reports] = await connection.query(
         'SELECT id, post_id AS postId FROM community_reports WHERE id = ? AND status = \'open\' LIMIT 1',
         [reportId],
       );
       const report = reports[0];
       if (!report) throw new ApiError(404, 'report_not_found', 'That open report does not exist.');
-      await connection.execute(
+      await connection.query(
         'UPDATE community_reports SET status = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(3) WHERE id = ?',
         [status, admin.id, reportId],
       );
-      await connection.execute(
+      await connection.query(
         'INSERT INTO moderation_actions (admin_id, post_id, report_id, action, reason) VALUES (?, ?, ?, \'review_report\', ?)',
         [admin.id, report.postId, reportId, reason],
       );
@@ -379,7 +378,7 @@ adminRoutes.patch('/posts/:id/moderation', async (context) => {
     await connection.beginTransaction();
     try {
       if (reportId) {
-        const [reports] = await connection.execute(
+        const [reports] = await connection.query(
           'SELECT id FROM community_reports WHERE id = ? AND post_id = ? LIMIT 1',
           [reportId, postId],
         );
@@ -388,7 +387,7 @@ adminRoutes.patch('/posts/:id/moderation', async (context) => {
 
       const fromStatus = action === 'remove' ? 'active' : 'moderator_removed';
       const toStatus = action === 'remove' ? 'moderator_removed' : 'active';
-      const [result] = await connection.execute(
+      const [result] = await connection.query(
         `UPDATE community_posts
          SET status = ?, removed_at = ${action === 'remove' ? 'UTC_TIMESTAMP(3)' : 'NULL'},
              removed_by = ${action === 'remove' ? '?' : 'NULL'}
@@ -397,12 +396,12 @@ adminRoutes.patch('/posts/:id/moderation', async (context) => {
       );
       if (!result.affectedRows) throw new ApiError(404, 'post_not_moderatable', 'That post is not available for this action.');
 
-      await connection.execute(
+      await connection.query(
         'INSERT INTO moderation_actions (admin_id, post_id, report_id, action, reason) VALUES (?, ?, ?, ?, ?)',
         [admin.id, postId, reportId, action, reason],
       );
       if (reportId) {
-        await connection.execute(
+        await connection.query(
           `UPDATE community_reports SET status = 'reviewed', reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(3)
            WHERE id = ? AND status = 'open'`,
           [admin.id, reportId],
