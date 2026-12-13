@@ -17,9 +17,10 @@ npm run preview    # serve the production build
 
 The existing Vite app now runs with Cloudflare's Vite plugin. `npm run dev` starts
 the React app and local Worker together. The Worker provides health, session auth,
-rides, thrift, Community, and moderation endpoints. React Router paths use SPA
-fallback routing in `wrangler.jsonc`. Cloud resources are not required to start the
-local app; live API routes that need MySQL return 503 until Hyperdrive is configured.
+rides, thrift, read-only rooms and repair-shop directories, Community, and moderation
+endpoints. React Router paths use SPA fallback routing in `wrangler.jsonc`. Cloud
+resources are not required to start the local app; live API routes that need MySQL
+return 503 until Hyperdrive is configured.
 
 The existing Vercel SPA rewrite remains in place. Frontend hosting by itself does
 not provide the `/api` routes; live auth and data need the Worker API at the same
@@ -43,7 +44,7 @@ Copy `.env.example` to `.env` for local overrides. `.env` stays out of Git.
 | `VITE_USE_MOCK_API` | In local development, `true` (default) serves the REST API from an in-browser mock. Production builds always use the Worker API. |
 | `VITE_USE_MOCK_AUTH` | In local development, `true` (default) keeps the prototype localStorage login. Production builds always use server sessions. |
 | `VITE_API_BASE_URL` | Base URL for the API (default `/api`). |
-| `VITE_LIVE_RESOURCES` | Optional comma-separated resource names (for example `rides,thrift,community`) to send to the Worker while other resources stay mocked. Sending rides, thrift, or Community live automatically switches authentication to Worker sessions. |
+| `VITE_LIVE_RESOURCES` | Optional comma-separated resource names (for example `rides,thrift,rooms,shops,community`) to send to the Worker while other resources stay mocked. Sending rides, thrift, or Community live automatically switches authentication to Worker sessions. |
 | `VITE_MOCK_FAILURE_RATE` | `0`–`1`. Try `0.4` to see loading / retry / error states. |
 
 > The Maps key is bundled into the client (as it was in the original). In Google Cloud
@@ -116,6 +117,7 @@ src/
   hashes and HttpOnly session cookies.
 - Local mock accounts are treated as verified so Community posting and voting can be
   exercised without an email provider. Live sessions require server-side verification.
-- Posted rides/items live in memory (like the original); a reload resets them.
+- In default local mock mode, posted rides, items, and requests live in memory and
+  reset on reload. The Worker-backed API persists them once its database binding is configured.
 - Page size is `PAGE_SIZE` in `services/mockServer.js` (6). Lower it to 2 to see pagination
   and infinite scroll with the seed data.

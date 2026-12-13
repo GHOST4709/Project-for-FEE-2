@@ -39,6 +39,28 @@ const COMMUNITY_CATEGORIES = [
 const clone = (list) => JSON.parse(JSON.stringify(list));
 const norm = (value) => String(value ?? '').toLowerCase().trim();
 
+function as24Hour(value) {
+  const text = String(value || '');
+  const twentyFour = text.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+  if (twentyFour) return text;
+  const twelveHour = text.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!twelveHour) return '09:00';
+  let hour = Number(twelveHour[1]) % 12;
+  if (twelveHour[3].toUpperCase() === 'PM') hour += 12;
+  return `${String(hour).padStart(2, '0')}:${twelveHour[2]}`;
+}
+
+function asDisplayTime(value) {
+  const [hourValue, minute] = as24Hour(value).split(':').map(Number);
+  const suffix = hourValue >= 12 ? 'PM' : 'AM';
+  return `${hourValue % 12 || 12}:${String(minute).padStart(2, '0')} ${suffix}`;
+}
+
+function localToday() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
 function paginate(list, page, limit) {
   const size = Math.max(1, Number(limit) || PAGE_SIZE);
   const total = list.length;
@@ -69,6 +91,7 @@ export function setupMockApi(http) {
     ],
     communityReports: [],
     moderationActions: [],
+    rideRequests: [],
   };
 
   const failureRate = Number(import.meta.env.VITE_MOCK_FAILURE_RATE) || 0;
@@ -123,12 +146,98 @@ export function setupMockApi(http) {
     handle(({ params = {} }) => {
       const from = norm(params.from);
       const to = norm(params.to);
+      const today = localToday();
+      const time24 = params.time ? as24Hour(params.time) : '';
       const filtered = db.rides.filter(
-        (ride) => (!from || norm(ride.from).includes(from)) && (!to || norm(ride.to).includes(to)),
+        (ride) => (!from || norm(ride.from).includes(from)) && (!to || norm(ride.to).includes(to)) &&
+          (!params.date || ride.departureDate === params.date) &&
+          (!time24 || (params.date ? as24Hour(ride.departureTime || ride.depTime) >= time24 :
+            ride.departureDate > today || (ride.departureDate === today && as24Hour(ride.departureTime || ride.depTime) >= time24))),
       );
+      filtered.sort((a, b) => String(a.departureDate).localeCompare(String(b.departureDate)) ||
+        as24Hour(a.departureTime || a.depTime).localeCompare(as24Hour(b.departureTime || b.depTime)));
       return [200, paginate(filtered, params.page, params.limit)];
     }),
   );
+
+  mock.onGet('/rides/requests').reply(handle(() => {
+    const user = mockUser();
+    if (!user) return [401, { code: 'authentication_required', message: 'Sign in to view ride requests.' }];
+    const data = db.rideRequests.flatMap((request) => {
+      const ride = db.rides.find((item) => item.id === request.rideId);
+      if (!ride) return [];
+      const shared = {
+        id: String(request.id),
+        rideId: String(request.rideId),
+        status: request.status,
+        createdAt: request.createdAt,
+        from: ride.from,
+        to: ride.to,
+        departureDate: ride.departureDate,
+        depTime: asDisplayTime(ride.departureTime || ride.depTime),
+        seats: ride.seats,
+      };
+      const items = [];
+      if (request.riderEmail === user.email) items.push({ ...shared, direction: 'outgoing', driverName: ride.driverName });
+      if (ride.ownerEmail && ride.ownerEmail === user.email) items.push({ ...shared, direction: 'incoming', riderName: request.riderName });
+      return items;
+    }).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 100);
+    return [200, { data }];
+  }));
+
+  mock.onPost(/\/rides\/\d+\/requests$/).reply(handle((config) => {
+    const user = mockUser();
+    if (!user) return [401, { code: 'authentication_required', message: 'Sign in to request a ride.' }];
+    const rideId = Number(config.url.split('/').at(-2));
+    const ride = db.rides.find((item) => item.id === rideId);
+    if (!ride) return [404, { code: 'ride_not_found', message: 'That ride is no longer available.' }];
+    if (ride.ownerEmail === user.email) return [403, { code: 'self_request_blocked', message: 'You cannot request your own ride.' }];
+    let request = db.rideRequests.find((item) => item.rideId === rideId && item.riderEmail === user.email);
+    if (request && ['pending', 'accepted'].includes(request.status)) return [409, { code: 'ride_request_exists', message: 'You already have an active request for this ride.' }];
+    if (ride.seats < 1) return [409, { code: 'ride_full', message: 'This ride has no available seats.' }];
+    if (request) {
+      request.status = 'pending';
+      request.createdAt = new Date().toISOString();
+    } else {
+      request = { id: Date.now(), rideId, riderEmail: user.email, riderName: user.name, status: 'pending', createdAt: new Date().toISOString() };
+      db.rideRequests.push(request);
+    }
+    return [201, { id: String(request.id), rideId: String(rideId), status: request.status }];
+  }));
+
+  mock.onDelete(/\/rides\/\d+\/requests\/mine$/).reply(handle((config) => {
+    const user = mockUser();
+    if (!user) return [401, { code: 'authentication_required', message: 'Sign in to cancel your request.' }];
+    const rideId = Number(config.url.split('/').at(-3));
+    const request = db.rideRequests.find((item) => item.rideId === rideId && item.riderEmail === user.email);
+    if (!request) return [404, { code: 'ride_request_not_found', message: 'Your request for this ride was not found.' }];
+    if (request.status === 'accepted') {
+      const ride = db.rides.find((item) => item.id === rideId);
+      if (ride) ride.seats = Math.min(ride.totalSeats || ride.seats + 1, ride.seats + 1);
+    }
+    request.status = 'cancelled';
+    return [200, { id: String(request.id), rideId: String(rideId), status: request.status }];
+  }));
+
+  mock.onPatch(/\/rides\/\d+\/requests\/\d+$/).reply(handle((config) => {
+    const user = mockUser();
+    if (!user) return [401, { code: 'authentication_required', message: 'Sign in to manage ride requests.' }];
+    const pathParts = config.url.split('/');
+    const rideId = Number(pathParts.at(-3));
+    const requestId = Number(pathParts.at(-1));
+    const ride = db.rides.find((item) => item.id === rideId && item.ownerEmail === user.email);
+    const request = db.rideRequests.find((item) => item.id === requestId && item.rideId === rideId);
+    if (!ride || !request) return [404, { code: 'ride_request_not_found', message: 'That request is not for one of your rides.' }];
+    if (request.status !== 'pending') return [409, { code: 'ride_request_resolved', message: 'That request has already been handled.' }];
+    const action = body(config).action;
+    if (!['accept', 'decline'].includes(action)) return [422, { code: 'invalid_request_action', message: 'Choose accept or decline.' }];
+    if (action === 'accept') {
+      if (ride.seats < 1) return [409, { code: 'ride_full', message: 'No seats remain for this ride.' }];
+      ride.seats -= 1;
+      request.status = 'accepted';
+    } else request.status = 'declined';
+    return [200, { id: String(request.id), rideId: String(rideId), status: request.status }];
+  }));
 
   mock.onPost('/rides').reply(
     handle((config) => {
@@ -136,7 +245,20 @@ export function setupMockApi(http) {
       if (!payload.from || !payload.to) {
         return [422, { message: 'Pickup and drop locations are required.' }];
       }
-      const ride = { ...payload, id: Date.now() };
+      const departureTime = as24Hour(payload.departureTime);
+      const arrivalTime = as24Hour(payload.arrivalTime);
+      if (arrivalTime <= departureTime) return [422, { code: 'invalid_ride_times', message: 'Arrival time must be later than departure time.' }];
+      const totalSeats = Number(payload.seats);
+      const ride = {
+        ...payload,
+        id: Date.now(),
+        departureTime,
+        arrivalTime,
+        depTime: asDisplayTime(departureTime),
+        arrTime: asDisplayTime(arrivalTime),
+        totalSeats,
+        seats: totalSeats,
+      };
       db.rides.unshift(ride);
       return [201, ride];
     }),
@@ -146,7 +268,18 @@ export function setupMockApi(http) {
     handle((config) => {
       const index = db.rides.findIndex((r) => r.id === idFromUrl(config.url));
       if (index === -1) return [404, { message: 'That ride no longer exists.' }];
-      db.rides[index] = { ...db.rides[index], ...body(config), id: db.rides[index].id };
+      const acceptedCount = db.rideRequests.filter((request) => request.rideId === db.rides[index].id && request.status === 'accepted').length;
+      const payload = body(config);
+      const totalSeats = Number(payload.seats);
+      if (totalSeats < acceptedCount) return [409, { code: 'seats_below_bookings', message: 'Total seats cannot be lower than the seats already reserved.' }];
+      const departureTime = as24Hour(payload.departureTime);
+      const arrivalTime = as24Hour(payload.arrivalTime);
+      if (arrivalTime <= departureTime) return [422, { code: 'invalid_ride_times', message: 'Arrival time must be later than departure time.' }];
+      db.rides[index] = {
+        ...db.rides[index], ...payload, id: db.rides[index].id,
+        departureTime, arrivalTime, depTime: asDisplayTime(departureTime), arrTime: asDisplayTime(arrivalTime),
+        totalSeats, seats: totalSeats - acceptedCount,
+      };
       return [200, db.rides[index]];
     }),
   );
@@ -156,6 +289,7 @@ export function setupMockApi(http) {
       const id = idFromUrl(config.url);
       if (!db.rides.some((r) => r.id === id)) return [404, { message: 'That ride no longer exists.' }];
       db.rides = db.rides.filter((r) => r.id !== id);
+      db.rideRequests = db.rideRequests.filter((request) => request.rideId !== id);
       return [200, { id }];
     }),
   );

@@ -14,7 +14,7 @@
     "axios": "^1.20.0",
     "axios-mock-adapter": "^2.1.0",
     "hono": "^4.13.23",
-    "mysql2": "^3.26.1",
+    "mysql2": "^3.26.6",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-redux": "^9.3.0",

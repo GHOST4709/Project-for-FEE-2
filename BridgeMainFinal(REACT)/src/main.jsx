@@ -14,8 +14,8 @@ import { store } from './store';
 import './styles/styles.css'; // original stylesheet, unchanged
 import './styles/extras.css'; // only for the new UI states (errors, modal, spinner, pagination)
 
-// No backend yet: serve the REST endpoints from an in-browser mock.
-// Set VITE_USE_MOCK_API=false to talk to a real server instead.
+// Keep the in-browser API available for local-only development.
+// Set VITE_USE_MOCK_API=false to use the Cloudflare Worker routes.
 if (MOCK_API_ENABLED) {
   setupMockApi(mockHttp);
 }

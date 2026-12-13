@@ -13,11 +13,14 @@ import { useToast } from '../context/ToastContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useListQuery } from '../hooks/useListQuery';
 import { useResourceFetch } from '../hooks/useResourceFetch';
+import { getErrorMessage } from '../services/http';
+import { ridesApi } from '../services/api';
 import { createRide, deleteRide, fetchRides, updateRide } from '../store/ridesSlice';
 
 const TABS = [
   { id: 'find', label: 'Find a Ride' },
   { id: 'offer', label: 'Offer a Ride' },
+  { id: 'requests', label: 'Ride Requests' },
 ];
 
 export default function CarpoolPage() {
@@ -32,15 +35,30 @@ export default function CarpoolPage() {
   const [tab, setTab] = useState('find');
   const [editingRide, setEditingRide] = useState(null);
   const [rideToDelete, setRideToDelete] = useState(null);
-  const [date, setDate] = useState('2026-08-18'); // search-card extras (display only, as before)
-  const [time, setTime] = useState('08:30');
+  const [rideRequests, setRideRequests] = useState([]);
+  const [requestError, setRequestError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const timerRef = useRef(null);
   useEffect(() => () => clearTimeout(timerRef.current), []);
 
+  useEffect(() => {
+    let cancelled = false;
+    ridesApi.requests()
+      .then(({ data }) => {
+        if (!cancelled) {
+          setRideRequests(data);
+          setRequestError('');
+        }
+      })
+      .catch((loadError) => {
+        if (!cancelled) setRequestError(getErrorMessage(loadError));
+      });
+    return () => { cancelled = true; };
+  }, [reloadKey]);
+
   // ---- search + pagination state -> API request ----
   const { query, params, setFilter, setPage, reset } = useListQuery(
-    { from: '', to: '', page: 1 },
+    { from: '', to: '', date: '', time: '', page: 1 },
     { debounceKeys: ['from', 'to'] },
   );
   useResourceFetch(fetchRides, params, reloadKey);
@@ -70,6 +88,9 @@ export default function CarpoolPage() {
     const body = {
       from: values.pickup.trim(),
       to: values.drop.trim(),
+      departureDate: values.departureDate,
+      departureTime: values.departureTime,
+      arrivalTime: values.arrivalTime,
       seats: parseInt(values.seats, 10),
       price: `₹${values.price}`,
       vehicle: values.vehicle === 'Scooter' ? '🛵 Scooter' : `🚗 ${values.vehicle}`,
@@ -90,8 +111,6 @@ export default function CarpoolPage() {
             driverDept: 'Your Dept',
             rating: '5.0',
             avatar: user.initials,
-            depTime: '09:00 AM',
-            arrTime: '09:35 AM',
             ownerEmail: user.email,
           }),
         ).unwrap();
@@ -108,6 +127,27 @@ export default function CarpoolPage() {
     } catch (message) {
       showToast(typeof message === 'string' ? message : 'Could not save the ride. Please try again.');
       return false;
+    }
+  };
+
+  const handleRideRequest = async (ride, isCancel) => {
+    try {
+      if (isCancel) await ridesApi.cancelRequest(ride.id);
+      else await ridesApi.request(ride.id);
+      reload();
+      return { ok: true };
+    } catch (requestError) {
+      return { ok: false, message: getErrorMessage(requestError) };
+    }
+  };
+
+  const handleRequestResponse = async (request, action) => {
+    try {
+      await ridesApi.respondToRequest(request.rideId, request.id, action);
+      showToast(action === 'accept' ? 'Ride request accepted; one seat is now reserved.' : 'Ride request declined.');
+      reload();
+    } catch (responseError) {
+      showToast(getErrorMessage(responseError));
     }
   };
 
@@ -161,16 +201,16 @@ export default function CarpoolPage() {
               label="Date"
               icon="📅"
               type="date"
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
+              value={query.date}
+              onChange={(event) => setFilter({ date: event.target.value })}
             />
             <IconInput
               id="search-time"
-              label="Time"
+              label="After"
               icon="🕒"
               type="time"
-              value={time}
-              onChange={(event) => setTime(event.target.value)}
+              value={query.time}
+              onChange={(event) => setFilter({ time: event.target.value })}
             />
             <button type="submit" className="btn btn-primary search-btn" aria-label="Search Rides">
               <span>🔍</span>
@@ -199,6 +239,8 @@ export default function CarpoolPage() {
               <RideCard
                 key={ride.id}
                 ride={ride}
+                requestStatus={rideRequests.find((item) => item.direction === 'outgoing' && item.rideId === String(ride.id))?.status}
+                onRequest={handleRideRequest}
                 isOwner={
                   ride.ownerId != null
                     ? String(ride.ownerId) === String(user.id)
@@ -212,6 +254,38 @@ export default function CarpoolPage() {
         </div>
 
         <Pagination page={page} totalPages={totalPages} onChange={setPage} />
+      </TabPanel>
+
+      <TabPanel id="view-requests" active={tab === 'requests'}>
+        <section className="ride-requests-section" aria-live="polite">
+          <div className="ride-requests-heading">
+            <h2>Ride requests</h2>
+            <p>Track rides you requested and review requests from riders on your offers.</p>
+          </div>
+          {requestError && <div className="community-error" role="alert"><span>{requestError}</span><button type="button" className="btn btn-ghost btn-sm" onClick={reload}>Try again</button></div>}
+          {!requestError && rideRequests.length === 0 ? <EmptyCard icon="🚗" title="No ride requests yet" message="Requests you send and receive will appear here." /> : (
+            <div className="ride-requests-list">
+              {rideRequests.map((request) => (
+                <article className="ride-request-row" key={`${request.direction}-${request.id}`}>
+                  <div className="ride-request-copy">
+                    <span className={`ride-request-direction ${request.direction}`}>{request.direction === 'incoming' ? 'Incoming request' : 'Your request'}</span>
+                    <h3>{request.direction === 'incoming' ? request.riderName : request.driverName}</h3>
+                    <p>{request.from} → {request.to}</p>
+                    <p className="meta">{request.departureDate} · {request.depTime} · {request.seats} seat{request.seats === 1 ? '' : 's'} available</p>
+                  </div>
+                  <span className={`ride-request-status ${request.status}`}>{request.status}</span>
+                  <div className="ride-request-actions">
+                    {request.direction === 'incoming' && request.status === 'pending' && <>
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => handleRequestResponse(request, 'accept')}>Accept &amp; reserve</button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleRequestResponse(request, 'decline')}>Decline</button>
+                    </>}
+                    {request.direction === 'outgoing' && ['pending', 'accepted'].includes(request.status) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleRideRequest({ id: request.rideId }, true)}>Cancel request</button>}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
       </TabPanel>
 
       {/* Offer a Ride (also used to edit one of your own rides) */}

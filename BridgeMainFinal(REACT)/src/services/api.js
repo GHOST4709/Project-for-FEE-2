@@ -17,7 +17,14 @@ const makeCrudApi = (resource) => {
   };
 };
 
-export const ridesApi = makeCrudApi('rides');
+export const ridesApi = {
+  ...makeCrudApi('rides'),
+  requests: (params) => apiClientFor('rides').get('/rides/requests', { params }).then(data),
+  request: (rideId) => apiClientFor('rides').post(`/rides/${rideId}/requests`, {}).then(data),
+  cancelRequest: (rideId) => apiClientFor('rides').delete(`/rides/${rideId}/requests/mine`).then(data),
+  respondToRequest: (rideId, requestId, action) =>
+    apiClientFor('rides').patch(`/rides/${rideId}/requests/${requestId}`, { action }).then(data),
+};
 export const thriftApi = makeCrudApi('thrift');
 
 // Read-only resources.

@@ -20,15 +20,36 @@ const validateRide = createValidator({
   seats: [required('Seats'), integer('Seats'), numberBetween(1, 6, 'Seats')],
   price: [required('Price'), numberBetween(0, 5000, 'Price')],
   vehicle: [required('Vehicle type')],
+  departureDate: [required('Departure date')],
+  departureTime: [required('Departure time')],
+  arrivalTime: [required('Arrival time')],
 });
 
-const NEW_RIDE = { pickup: '', drop: '', seats: '2', price: '40', vehicle: 'Hatchback' };
+function localDateToday() {
+  const now = new Date();
+  const offset = now.getTimezoneOffset() * 60_000;
+  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
+}
+
+const NEW_RIDE = {
+  pickup: '',
+  drop: '',
+  departureDate: localDateToday(),
+  departureTime: '09:00',
+  arrivalTime: '09:35',
+  seats: '2',
+  price: '40',
+  vehicle: 'Hatchback',
+};
 
 // An existing ride stores display strings ("₹40", "🚗 Sedan"); turn them back into form values.
 const toFormValues = (ride) => ({
   pickup: ride.from,
   drop: ride.to,
-  seats: String(ride.seats),
+  departureDate: ride.departureDate || localDateToday(),
+  departureTime: ride.departureTime || '09:00',
+  arrivalTime: ride.arrivalTime || '09:35',
+  seats: String(ride.totalSeats ?? ride.seats),
   price: String(ride.price).replace(/[^\d.]/g, ''),
   vehicle: ride.vehicle.replace(/^\S+\s/, ''),
 });
@@ -74,8 +95,31 @@ export default function RideForm({ ride, onSubmit, onCancel }) {
         />
         <div className="offer-row">
           <InputField
+            id="offer-departure-date"
+            label="Departure Date"
+            type="date"
+            required
+            {...form.getFieldProps('departureDate')}
+          />
+          <InputField
+            id="offer-departure-time"
+            label="Departure Time"
+            type="time"
+            required
+            {...form.getFieldProps('departureTime')}
+          />
+        </div>
+        <InputField
+          id="offer-arrival-time"
+          label="Estimated Arrival Time"
+          type="time"
+          required
+          {...form.getFieldProps('arrivalTime')}
+        />
+        <div className="offer-row">
+          <InputField
             id="offer-seats"
-            label="Available Seats"
+            label="Total Seats to Offer"
             type="number"
             min="1"
             max="6"

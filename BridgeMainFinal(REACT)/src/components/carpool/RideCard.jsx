@@ -1,22 +1,13 @@
-import { useState } from 'react';
 import { useToast } from '../../context/ToastContext';
 
-/**
- * One ride on the board. "Requested" is local state: it only matters to this
- * card, so there's no reason to put it in Redux or Context.
- */
-export default function RideCard({ ride, isOwner, onEdit, onDelete }) {
-  const [requested, setRequested] = useState(false);
+/** One ride on the board; request status comes from the persisted ride requests. */
+export default function RideCard({ ride, isOwner, requestStatus, onRequest, onEdit, onDelete }) {
   const { showToast } = useToast();
-
-  const handleRequest = () => {
-    if (requested) {
-      setRequested(false);
-      showToast(`Request to ${ride.driverName} cancelled`);
-    } else {
-      setRequested(true);
-      showToast(`Ride requested with ${ride.driverName}!`);
-    }
+  const requested = requestStatus === 'pending' || requestStatus === 'accepted';
+  const handleRequest = async () => {
+    const result = await onRequest(ride, requested);
+    if (!result?.ok) showToast(result?.message || 'Could not update your ride request.');
+    else showToast(requested ? 'Ride request cancelled.' : `Ride requested with ${ride.driverName}!`);
   };
 
   return (
@@ -52,6 +43,8 @@ export default function RideCard({ ride, isOwner, onEdit, onDelete }) {
         </div>
       </div>
 
+      {ride.departureDate && <p className="ride-date">📅 {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${ride.departureDate}T00:00:00Z`))}</p>}
+
       <div className="ride-card-footer">
         <div className="ride-details-row">
           <span className="detail-item">
@@ -65,9 +58,10 @@ export default function RideCard({ ride, isOwner, onEdit, onDelete }) {
             💵 <strong>{ride.price}</strong>
           </span>
         </div>
-        <button type="button" className={`btn btn-primary rsvp-ride-btn${requested ? ' requested' : ''}`} onClick={handleRequest}>
-          {requested ? 'Requested ✓' : 'Request Ride →'}
-        </button>
+        {!isOwner && requestStatus !== 'declined' && <button type="button" className={`btn btn-primary rsvp-ride-btn${requested ? ' requested' : ''}`} disabled={ride.seats <= 0 && !requested} onClick={handleRequest}>
+          {requestStatus === 'pending' ? 'Cancel Pending Request' : requestStatus === 'accepted' ? 'Cancel Confirmed Seat' : ride.seats <= 0 ? 'No seats available' : 'Request Ride →'}
+        </button>}
+        {!isOwner && requestStatus === 'declined' && <button type="button" className="btn btn-ghost rsvp-ride-btn" disabled={ride.seats <= 0} onClick={handleRequest}>Request Again</button>}
       </div>
 
       {isOwner && (

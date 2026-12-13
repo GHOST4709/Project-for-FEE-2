@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { authRoutes } from './auth-routes.js';
 import { DatabaseUnavailableError } from './db.js';
+import { directoryRoutes } from './directory-routes.js';
 import { ApiError } from './errors.js';
 import { adminRoutes, communityRoutes } from './community-routes.js';
 import { listingRoutes } from './listing-routes.js';
@@ -11,6 +12,7 @@ app.get('/api/health', (context) => context.json({ status: 'ok', service: 'bridg
 
 app.route('/api/auth', authRoutes);
 app.route('/api', listingRoutes);
+app.route('/api', directoryRoutes);
 app.route('/api/community', communityRoutes);
 app.route('/api/admin', adminRoutes);
 
