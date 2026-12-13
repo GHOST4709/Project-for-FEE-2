@@ -6,9 +6,39 @@ import { ApiError } from './errors.js';
 import { adminRoutes, communityRoutes } from './community-routes.js';
 import { listingRoutes } from './listing-routes.js';
 
+import { withDatabase } from './db.js';
+
 const app = new Hono();
 
-app.get('/api/health', (context) => context.json({ status: 'ok', service: 'bridge-api' }));
+// app.get('/api/health', (context) => context.json({ status: 'ok', service: 'bridge-api' }));
+app.get('/api/health/db', async (context) => {
+  try {
+    const result = await withDatabase(context.env, async (connection) => {
+      const [rows] = await connection.query(
+        'SELECT VERSION() AS version, DATABASE() AS database'
+      );
+
+      return rows[0];
+    });
+
+    return context.json({
+      success: true,
+      database: 'connected',
+      version: result.version,
+      databaseName: result.database,
+    });
+  } catch (error) {
+    console.error('Database health check failed:', error?.name || 'Error');
+
+    return context.json({
+      success: false,
+      database: 'disconnected',
+      message: 'Database connection failed.',
+    }, 503);
+  }
+});
+
+
 
 app.route('/api/auth', authRoutes);
 app.route('/api', listingRoutes);

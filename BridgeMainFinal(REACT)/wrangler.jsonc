@@ -1,11 +1,22 @@
+
 {
-  "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "bridge-campus",
-  "compatibility_date": "2026-12-06",
-  "main": "./worker/index.js",
-  "upload_source_maps": true,
-  "assets": {
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api", "/api/*"]
-  }
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bridge-api",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-02-04",
+
+  "observability": {
+    "enabled": true
+  },
+
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "b89fcff1981f47beb3b901e98bdc57c8"
+    }
+  ]
 }
