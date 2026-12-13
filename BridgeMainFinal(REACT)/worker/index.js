@@ -16,7 +16,7 @@ app.get('/api/health/db', async (context) => {
   try {
     const result = await withDatabase(context.env, async (connection) => {
       const [rows] = await connection.query(
-        'SELECT VERSION() AS version, DATABASE() AS database'
+        'SELECT VERSION() AS version, DATABASE() AS database_name'
       );
 
       return rows[0];
@@ -26,10 +26,15 @@ app.get('/api/health/db', async (context) => {
       success: true,
       database: 'connected',
       version: result.version,
-      databaseName: result.database,
+      databaseName: result.database_name,
     });
   } catch (error) {
-    console.error('Database health check failed:', error?.name || 'Error');
+    console.error('Database health check failed:', {
+  name: error?.name,
+  message: error?.message,
+  code: error?.code,
+  cause: error?.cause?.message,
+});
 
     return context.json({
       success: false,
@@ -59,7 +64,13 @@ app.onError((error, context) => {
       503,
     );
   }
-  console.error('Unhandled Worker request failure', error?.name || 'Error');
+  
+  console.error('Unhandled Worker request failure:', {
+  name: error?.name,
+  message: error?.message,
+  stack: error?.stack,
+});
+  
   return context.json({ code: 'internal_error', message: 'Internal server error.' }, 500);
 });
 
