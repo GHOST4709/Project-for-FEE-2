@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { authApi } from '../services/api';
 import { MOCK_AUTH_ENABLED } from '../services/runtimeMode';
 
@@ -11,6 +11,7 @@ const KEYS = {
   college: 'bridge_user_college',
   users: 'bridge_users',
 };
+const SESSION_SYNC_KEY = 'bridge_session_sync';
 
 const EMPTY_SESSION = {
   isLoggedIn: false,
@@ -59,6 +60,14 @@ function clearLocalSession() {
   [KEYS.loggedIn, KEYS.name, KEYS.email, KEYS.college].forEach((key) => localStorage.removeItem(key));
 }
 
+function notifyOtherTabsOfSessionChange() {
+  try {
+    localStorage.setItem(SESSION_SYNC_KEY, `${Date.now()}-${Math.random()}`);
+  } catch {
+    // The current tab still updates; cross-tab refresh is best-effort.
+  }
+}
+
 function toSession(user) {
   if (!user) return EMPTY_SESSION;
   return {
@@ -85,20 +94,22 @@ export function getInitials(fullName) {
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(() => (MOCK_AUTH_ENABLED ? readLocalSession() : EMPTY_SESSION));
   const [loading, setLoading] = useState(!MOCK_AUTH_ENABLED);
+  const sessionRequestVersion = useRef(0);
 
   const refreshSession = useCallback(async () => {
     if (MOCK_AUTH_ENABLED) {
       setSession(readLocalSession());
       return;
     }
+    const requestVersion = ++sessionRequestVersion.current;
     setLoading(true);
     try {
       const { user } = await authApi.me();
-      setSession(toSession(user));
+      if (requestVersion === sessionRequestVersion.current) setSession(toSession(user));
     } catch {
-      setSession(EMPTY_SESSION);
+      if (requestVersion === sessionRequestVersion.current) setSession(EMPTY_SESSION);
     } finally {
-      setLoading(false);
+      if (requestVersion === sessionRequestVersion.current) setLoading(false);
     }
   }, []);
 
@@ -111,27 +122,24 @@ export function AuthProvider({ children }) {
       return () => window.removeEventListener('storage', onStorage);
     }
 
-    let cancelled = false;
-    authApi
-      .me()
-      .then(({ user }) => {
-        if (!cancelled) setSession(toSession(user));
-      })
-      .catch(() => {
-        if (!cancelled) setSession(EMPTY_SESSION);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    const onStorage = (event) => {
+      if (event.key === SESSION_SYNC_KEY) refreshSession();
+    };
+    window.addEventListener('storage', onStorage);
+    refreshSession();
 
     return () => {
-      cancelled = true;
+      window.removeEventListener('storage', onStorage);
+      sessionRequestVersion.current += 1;
     };
-  }, []);
+  }, [refreshSession]);
 
   const startSession = useCallback((user) => {
+    sessionRequestVersion.current += 1;
     if (MOCK_AUTH_ENABLED) writeLocalSession(user);
+    else notifyOtherTabsOfSessionChange();
     setSession(toSession(user));
+    setLoading(false);
   }, []);
 
   const login = useCallback(
@@ -202,7 +210,10 @@ export function AuthProvider({ children }) {
     } catch {
       // Clear the local UI session even if the API is temporarily unavailable.
     } finally {
+      sessionRequestVersion.current += 1;
       setSession(EMPTY_SESSION);
+      setLoading(false);
+      if (!MOCK_AUTH_ENABLED) notifyOtherTabsOfSessionChange();
     }
   }, []);
 

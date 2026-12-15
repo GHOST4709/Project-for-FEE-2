@@ -23,11 +23,13 @@ function formatDate(value) {
 export default function CommunityPage() {
   useDocumentTitle('Bridge — Community');
 
-  const { isLoggedIn } = useAuth();
+  const { isLoggedIn, loading: authLoading, user } = useAuth();
+  const viewerIdentity = isLoggedIn ? String(user.id || user.email || 'signed-in') : 'anonymous';
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [categories, setCategories] = useState([]);
   const [posts, setPosts] = useState([]);
+  const [postsViewerIdentity, setPostsViewerIdentity] = useState(null);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [category, setCategory] = useState('');
@@ -59,22 +61,36 @@ export default function CommunityPage() {
     return () => { cancelled = true; };
   }, []);
 
-  const loadPosts = useCallback(async () => {
+  const loadPosts = useCallback(async (signal) => {
     setLoading(true);
     setError('');
     try {
-      const result = await communityApi.list({ q: debouncedQuery, category, sort, page, limit: 10 });
+      const result = await communityApi.list({ q: debouncedQuery, category, sort, page, limit: 10 }, signal);
+      if (signal?.aborted) return;
       setPosts(result.data);
+      setPostsViewerIdentity(viewerIdentity);
       setTotalPages(result.totalPages);
     } catch (loadError) {
+      if (signal?.aborted) return;
       setPosts([]);
+      setPostsViewerIdentity(viewerIdentity);
       setError(getErrorMessage(loadError));
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }, [category, debouncedQuery, page, sort]);
+  }, [category, debouncedQuery, page, sort, viewerIdentity]);
 
-  useEffect(() => { loadPosts(); }, [loadPosts, revision]);
+  useEffect(() => {
+    if (authLoading) {
+      setLoading(true);
+      return undefined;
+    }
+    const controller = new AbortController();
+    loadPosts(controller.signal);
+    return () => controller.abort();
+  }, [authLoading, loadPosts, revision]);
+
+  const visiblePosts = postsViewerIdentity === viewerIdentity ? posts : [];
 
   const openCreate = () => {
     if (!isLoggedIn) {
@@ -201,9 +217,9 @@ export default function CommunityPage() {
       {error && <div className="community-error" role="alert"><span>{error}</span><button type="button" className="btn btn-ghost btn-sm" onClick={() => setRevision((current) => current + 1)}>Try again</button></div>}
 
       <section className="community-feed" aria-label="Community posts" aria-busy={loading}>
-        {loading ? <div className="resource-state"><span className="spinner" />Loading Community…</div> : posts.length === 0 ? (
+        {loading ? <div className="resource-state"><span className="spinner" />Loading Community…</div> : visiblePosts.length === 0 ? (
           <div className="community-empty"><span aria-hidden="true">✳</span><h2>No posts here yet</h2><p>Start a conversation or try another category.</p><button className="btn btn-ghost" type="button" onClick={openCreate}>Write the first post</button></div>
-        ) : posts.map((post) => (
+        ) : visiblePosts.map((post) => (
           <article className="community-post" key={post.id}>
             <div className="community-votes" aria-label={`Score ${post.score}`}>
               <button type="button" aria-label="Upvote" aria-pressed={post.userVote === 1} disabled={post.isAuthor} onClick={() => vote(post, 1)}>▲</button>
@@ -228,7 +244,7 @@ export default function CommunityPage() {
         ))}
       </section>
 
-      {!loading && posts.length > 0 && <Pagination page={page} totalPages={totalPages} onChange={setPage} />}
+      {!loading && visiblePosts.length > 0 && <Pagination page={page} totalPages={totalPages} onChange={setPage} />}
 
       <Modal open={editorOpen} onClose={() => setEditorOpen(false)} title={editingPost ? 'Edit your post' : 'Start a conversation'}>
         <form className="community-form" onSubmit={savePost}>
