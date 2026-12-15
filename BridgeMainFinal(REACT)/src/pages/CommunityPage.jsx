@@ -222,16 +222,16 @@ export default function CommunityPage() {
         ) : visiblePosts.map((post) => (
           <article className="community-post" key={post.id}>
             <div className="community-votes" aria-label={`Score ${post.score}`}>
-              <button type="button" aria-label="Upvote" aria-pressed={post.userVote === 1} disabled={post.isAuthor} onClick={() => vote(post, 1)}>▲</button>
+              <button type="button" aria-label="Upvote" aria-pressed={post.userVote === 1} disabled={isLoggedIn && post.isAuthor} onClick={() => vote(post, 1)}>▲</button>
               <strong>{post.score}</strong>
-              <button type="button" aria-label="Downvote" aria-pressed={post.userVote === -1} disabled={post.isAuthor} onClick={() => vote(post, -1)}>▼</button>
+              <button type="button" aria-label="Downvote" aria-pressed={post.userVote === -1} disabled={isLoggedIn && post.isAuthor} onClick={() => vote(post, -1)}>▼</button>
             </div>
             <div className="community-post-content">
               <div className="community-post-meta"><span>{categoryName.get(post.categorySlug) || post.categoryName}</span><span>·</span><span>{post.authorName}</span><span>·</span><time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time></div>
               <h2>{post.title}</h2>
               <p className="community-post-body">{post.body}</p>
               <div className="community-post-actions">
-                {post.isAuthor ? <>
+                {isLoggedIn && post.isAuthor ? <>
                   <button type="button" onClick={() => openEdit(post)}>Edit</button>
                   <button type="button" onClick={() => removePost(post)}>Remove</button>
                 </> : <button type="button" onClick={() => {

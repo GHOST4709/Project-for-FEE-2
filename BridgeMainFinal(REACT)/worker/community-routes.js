@@ -77,7 +77,9 @@ function mapPost(row) {
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : String(row.updatedAt),
     score: Number(row.score || 0),
     userVote: row.userVote == null ? null : Number(row.userVote),
-    isAuthor: Boolean(row.isAuthor),
+    // MySQL drivers may return CASE/TINYINT values as strings. Boolean('0')
+    // is true, which incorrectly exposes owner-only controls to every viewer.
+    isAuthor: Number(row.isAuthor) === 1,
   };
 }
 

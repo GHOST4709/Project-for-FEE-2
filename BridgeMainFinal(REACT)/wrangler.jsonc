@@ -18,5 +18,9 @@
       "binding": "HYPERDRIVE",
       "id": "b89fcff1981f47beb3b901e98bdc57c8"
     }
-  ]
+  ],
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api", "/api/*"]
+  }
 }
