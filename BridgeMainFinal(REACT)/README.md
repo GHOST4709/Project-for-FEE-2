@@ -22,16 +22,13 @@ endpoints. React Router paths use SPA fallback routing in `wrangler.jsonc`. Clou
 resources are not required to start the local app; live API routes that need MySQL
 return 503 until Hyperdrive is configured.
 
-The existing Vercel SPA rewrite remains in place. Frontend hosting by itself does
-not provide the `/api` routes; live auth and data need the Worker API at the same
-origin.
+The production app is deployed on [Cloudflare Workers](https://bridge-campus.abhishek-sharma-988859.workers.dev/).
+The Worker serves the React app and `/api` routes from the same origin. `vercel.json`
+is retained as an optional SPA rewrite configuration; it is not the production host.
 
 MySQL migrations are in `migrations/`. They are not applied automatically and no
 remote database has been modified. Registration creates a session immediately;
 signed-in users can publish and vote in Community without email verification.
-
-`vercel.json` still rewrites app routes to `index.html`; the frontend and Worker
-API need to share an origin before live authentication or data will work.
 
 ## Environment
 
